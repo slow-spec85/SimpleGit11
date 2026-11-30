@@ -58,6 +58,39 @@ public sealed class BranchesDetailsXamlTests
     }
 
     [TestMethod]
+    public void TagsTree_CopyNameMenuPassesTheInvokedRowsFullName()
+    {
+        XDocument document = LoadBranchesPage();
+        XElement tagsTree = document.Descendants().Single(element =>
+            element.Name.LocalName == "TreeView"
+            && (string?)element.Attribute(XamlNamespace + "Name") == "TagsTreeView");
+        XElement copyItem = tagsTree.Descendants().Single(element =>
+            element.Name.LocalName == "MenuFlyoutItem"
+            && (string?)element.Attribute(XamlNamespace + "Uid") == "CopyNameMenuFlyoutItem");
+
+        Assert.AreEqual("CopyTagNameMenuFlyoutItem_Click", (string?)copyItem.Attribute("Click"));
+        Assert.AreEqual("{x:Bind FullName}", (string?)copyItem.Attribute("CommandParameter"));
+    }
+
+    [TestMethod]
+    public void BranchJournalRowsExposeRestoreContextMenu()
+    {
+        XDocument document = LoadBranchesPage();
+        XElement template = document.Descendants().Single(element =>
+            element.Name.LocalName == "DataTemplate"
+            && (string?)element.Attribute(XamlNamespace + "DataType") == "models:BranchReflogDisplayItem");
+        XElement row = template.Elements().Single();
+        XElement flyout = document.Descendants().Single(element =>
+            element.Name.LocalName == "MenuFlyout"
+            && (string?)element.Attribute(XamlNamespace + "Key") == "BranchHistoryEntryFlyout");
+
+        Assert.AreEqual("{StaticResource BranchHistoryEntryFlyout}", (string?)row.Attribute("ContextFlyout"));
+        Assert.AreEqual("BranchHistoryEntryFlyout_Opening", (string?)flyout.Attribute("Opening"));
+        Assert.IsTrue(flyout.Elements().Any(item =>
+            (string?)item.Attribute(XamlNamespace + "Uid") == "RestoreBranchHistoryEntryMenuFlyoutItem"));
+    }
+
+    [TestMethod]
     public void TagTargetObjectCard_OpensLoadedCommit()
     {
         XDocument document = LoadBranchesPage();

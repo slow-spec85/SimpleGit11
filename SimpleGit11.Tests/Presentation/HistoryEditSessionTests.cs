@@ -12,6 +12,15 @@ public sealed class HistoryEditSessionTests
     private static readonly ILocalizationService Strings = Stub.Create<ILocalizationService>((_, args) => args![0] is "HistoryEditMergedInto" ? "{0} {1}" : args[0]);
     private static GitCommit Commit(string hash, string message) => new(hash, hash, "Author", "a@example.invalid", null, message.Split('\n')[0], message);
     private static HistoryEditSession Session() => new([Commit("ccccccc", "C"), Commit("bbbbbbb", "B"), Commit("aaaaaaa", "A")]);
+    [TestMethod]
+    public void GenerationIncludesAllMembersOfRepeatedCombination()
+    {
+        HistoryEditSession draft = Session();
+        draft.Merge("bbbbbbb", "AB");
+        draft.Merge("ccccccc", "ABC");
+        CollectionAssert.AreEqual(new[] { "aaaaaaa", "bbbbbbb", "ccccccc" }, draft.GenerationCommits("aaaaaaa").Select(commit => commit.Hash).ToArray());
+    }
+
     private const string Plan = "pick aaaaaaa A\npick bbbbbbb B\npick ccccccc C\n# help\n";
 
     [TestMethod]

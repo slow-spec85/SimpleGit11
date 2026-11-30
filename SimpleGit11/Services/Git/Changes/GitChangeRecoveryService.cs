@@ -85,10 +85,10 @@ public sealed class GitChangeRecoveryService : IGitChangeRecoveryService
         return RunOperationAsync(repository, operationKind, "--abort");
     }
 
-    public Task ResetAsync(RepositoryInfo repository, GitCommit commit, string mode)
+    public Task ResetAsync(RepositoryInfo repository, string commitHash, string mode)
     {
         IReadOnlyList<string> arguments =
-            GitChangeRecoveryArguments.CreateResetArguments(commit.Hash, mode);
+            GitChangeRecoveryArguments.CreateResetArguments(commitHash, mode);
         return RunGitAsync(repository, arguments.ToArray());
     }
 

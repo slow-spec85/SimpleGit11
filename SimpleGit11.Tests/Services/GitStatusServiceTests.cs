@@ -8,7 +8,7 @@ namespace SimpleGit11.Tests.Services;
 public sealed class GitStatusServiceTests
 {
     [TestMethod]
-    public async Task GetChangedFileCountAsync_MatchesDistinctStatusPathsAndReturnsZeroAfterCommit()
+    public async Task GetWorkingTreeSummaryAsync_MatchesDistinctStatusPathsAndReturnsZeroAfterCommit()
     {
         await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
         repository.WriteFile(".gitignore", "*.ignored");
@@ -33,9 +33,30 @@ public sealed class GitStatusServiceTests
             .Count();
 
         Assert.AreEqual(3, expected);
-        Assert.AreEqual(expected, await service.GetChangedFileCountAsync(repository.Repository, CancellationToken.None));
+        Assert.AreEqual((expected, false), await service.GetWorkingTreeSummaryAsync(repository.Repository, CancellationToken.None));
         await repository.CommitAllAsync();
-        Assert.AreEqual(0, await service.GetChangedFileCountAsync(repository.Repository, CancellationToken.None));
+        Assert.AreEqual((0, false), await service.GetWorkingTreeSummaryAsync(repository.Repository, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task GetWorkingTreeSummaryAsync_ReportsConflictsIndependentlyOfFileCount()
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        repository.WriteFile("file.txt", "common");
+        await repository.CommitAllAsync();
+        await repository.RunGitAsync("switch", "-c", "feature");
+        repository.WriteFile("file.txt", "feature");
+        await repository.CommitAllAsync();
+        await repository.RunGitAsync("switch", "main");
+        repository.WriteFile("file.txt", "main");
+        await repository.CommitAllAsync();
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => repository.RunGitAsync("merge", "feature"));
+        GitStatusService service = new();
+
+        Assert.AreEqual((1, true), await service.GetWorkingTreeSummaryAsync(repository.Repository, CancellationToken.None));
+        await repository.RunGitAsync("add", "file.txt");
+        Assert.AreEqual((1, false), await service.GetWorkingTreeSummaryAsync(repository.Repository, CancellationToken.None));
+        Assert.AreEqual(GitOperationKind.Merge, (await service.GetOperationStateAsync(repository.Repository)).Kind);
     }
 
     [TestMethod]

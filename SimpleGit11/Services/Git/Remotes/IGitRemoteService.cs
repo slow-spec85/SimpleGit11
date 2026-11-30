@@ -53,18 +53,19 @@ public interface IGitRemoteService
     Task<SynchronizationSnapshot> GetLocalSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote remote,
-        IReadOnlyList<TagSynchronizationItem> knownTags,
+        SynchronizationSnapshot? knownSnapshot = null,
         CancellationToken cancellationToken = default);
 
     Task<SynchronizationSnapshot> GetConfiguredSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, string>? fetchedTagReferences = null);
 
     Task<SynchronizationSnapshot> GetLocalConfiguredSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        IReadOnlyList<TagSynchronizationItem> knownTags,
+        SynchronizationSnapshot? knownSnapshot = null,
         CancellationToken cancellationToken = default);
 
     Task<DateTimeOffset?> GetLastFetchTimeAsync(
@@ -81,10 +82,11 @@ public interface IGitRemoteService
         GitRemote remote,
         CancellationToken cancellationToken = default);
 
-    Task<GitRemoteOperationResult> FetchSynchronizationRemotesAsync(
+    Task<(GitRemoteOperationResult Result, IReadOnlyDictionary<string, string>? TagReferences)> FetchSynchronizationRemotesAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool captureTagReferences = false);
 
     Task<GitRemoteOperationResult> PullAsync(
         RepositoryInfo repository,

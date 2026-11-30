@@ -230,6 +230,25 @@ public sealed partial class RepositoryViewModel : AppNotificationViewModelBase
         return !string.IsNullOrWhiteSpace(RepositoryPath);
     }
 
+    [RelayCommand(CanExecute = nameof(CanOpenCurrentRepositoryFolder), FlowExceptionsToTaskScheduler = true)]
+    private Task OnOpenCurrentRepositoryFolderAsync() => _asyncCommandExecutor.ExecuteAsync(async () =>
+    {
+        if (_mainWindowViewModel.CurrentRepository is not { } repository || !CanOpenLocalFolders) { return; }
+        try
+        {
+            _fileExplorerService.OpenFolder(repository.Path);
+        }
+        catch (Exception exception) when (exception is Win32Exception or DirectoryNotFoundException)
+        {
+            await _dialogService.ShowMessageAsync(
+                _localizationService.GetString("CurrentRepositoryFolderOpenFailed"),
+                exception.Message,
+                _localizationService.GetString("CloseButtonText"));
+        }
+    });
+
+    private bool CanOpenCurrentRepositoryFolder() => IsRepositoryOpen && CanOpenLocalFolders;
+
     [RelayCommand]
     private void OnCopyText(string? text)
     {
@@ -1898,6 +1917,7 @@ public sealed partial class RepositoryViewModel : AppNotificationViewModelBase
         string? selectedRemoteName = string.IsNullOrWhiteSpace(_mainWindowViewModel.SelectedRemoteName)
             ? CurrentRemoteItem?.Name
             : _mainWindowViewModel.SelectedRemoteName;
+        selectedRemoteName = _mainWindowViewModel.ResolveSelectedRemote(remotes, selectedRemoteName)?.Name;
         RemoteViewItems.SynchronizeWith(remotes.Select(remote => new RemoteViewItem(remote,
             _localizationService, _asyncCommandExecutor, item => SelectRemote(item),
             item => RenameRemoteAsync(item), item => EditRemoteUrlAsync(item), item => CheckRemoteAccessAsync(item),
@@ -2048,6 +2068,7 @@ public sealed partial class RepositoryViewModel : AppNotificationViewModelBase
     private void UpdateCommandStates()
     {
         OpenRepositoryCommand.NotifyCanExecuteChanged();
+        OpenCurrentRepositoryFolderCommand.NotifyCanExecuteChanged();
         OpenRepositoryInNewWindowCommand.NotifyCanExecuteChanged();
         CreateRepositoryCommand.NotifyCanExecuteChanged();
         CloneRepositoryCommand.NotifyCanExecuteChanged();

@@ -133,6 +133,51 @@ public sealed class ChangedFileTreeViewModelTests
     }
 
     [TestMethod]
+    public void StagedIndicator_TracksCollapsedFoldersAndAllDescendants()
+    {
+        ChangedFileTreeViewModel model = new();
+        GitChangedFile staged = new("src/Keep.cs", "Modified", state: GitChangeState.Staged);
+        GitChangedFile nestedStaged = new("src/nested/File.cs", "Modified", state: GitChangeState.Staged);
+        GitChangedFile nestedUnstaged = new("src/nested/File.cs", "Modified", state: GitChangeState.Unstaged);
+        model.Refresh([staged, nestedStaged]);
+        ChangedFileTreeItemViewModel folder = model.Roots.Single();
+        ChangedFileTreeItemViewModel nested = folder.Children.Single(item => item.IsFolder);
+        Assert.IsFalse(folder.IsStagedIndicatorVisible);
+        Assert.IsTrue(nested.Children.Single().IsStagedIndicatorVisible);
+
+        List<string?> changed = [];
+        folder.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+        folder.IsExpanded = false;
+        Assert.IsTrue(folder.IsStagedIndicatorVisible);
+        Assert.IsTrue(nested.IsExpanded);
+        Assert.Contains(nameof(ChangedFileTreeItemViewModel.IsStagedIndicatorVisible), changed);
+
+        changed.Clear();
+        model.Refresh([staged, nestedStaged, nestedUnstaged]);
+        Assert.AreSame(folder, model.Roots.Single());
+        Assert.IsFalse(folder.IsStagedIndicatorVisible);
+        Assert.Contains(nameof(ChangedFileTreeItemViewModel.IsStagedIndicatorVisible), changed);
+    }
+
+    [TestMethod]
+    public void StagedIndicator_AccountsForFilteredChangesWhenVisibleRowsStayTheSame()
+    {
+        ChangedFileTreeViewModel model = new();
+        GitChangedFile staged = new("src/Keep.cs", "Modified", state: GitChangeState.Staged);
+        GitChangedFile hidden = new("src/nested/Conflict.cs", "Conflict", state: GitChangeState.Conflicted);
+        model.Refresh([staged], [staged, hidden]);
+        ChangedFileTreeItemViewModel folder = model.Roots.Single();
+        folder.IsExpanded = false;
+        Assert.IsFalse(folder.IsStagedIndicatorVisible);
+
+        model.Refresh([staged], [staged]);
+        Assert.AreSame(folder, model.Roots.Single());
+        Assert.IsTrue(folder.IsStagedIndicatorVisible);
+        folder.IsExpanded = true;
+        Assert.IsFalse(folder.IsStagedIndicatorVisible);
+    }
+
+    [TestMethod]
     public void Refresh_PreservesUnchangedNodesWhenAnotherFileChanges()
     {
         ChangedFileTreeViewModel model = new();

@@ -42,6 +42,7 @@ internal static class GitChangeRecoveryArguments
             "soft" => "--soft",
             "mixed" => "--mixed",
             "hard" => "--hard",
+            "keep" => "--keep",
             _ => throw new ArgumentOutOfRangeException(
                 nameof(mode),
                 mode,

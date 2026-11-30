@@ -514,7 +514,95 @@ public sealed class ReferenceTreeTests
         Assert.IsTrue(model.SelectedTagTreeItem.Parent!.IsExpanded);
     }
 
-    private static BranchesViewModel CreateModel(out MainWindowViewModel window, IGitService? gitService = null)
+    [TestMethod]
+    [DataRow("restore")]
+    [DataRow("cancel")]
+    [DataRow("dirty")]
+    [DataRow("head changed")]
+    [DataRow("branch changed")]
+    public async Task RestoreBranchHistoryEntry_UsesRecordedCommitAndChecksRepositoryState(string scenario)
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        string[] commits = ["first", "second", "third", "fourth"];
+        foreach (string commit in commits)
+        {
+            repository.WriteFile("file.txt", commit);
+            await repository.CommitAllAsync(commit);
+        }
+
+        string originalHead = await repository.RunGitAsync("rev-parse", "HEAD");
+        string target = await repository.RunGitAsync("rev-parse", "HEAD~2");
+        if (scenario == "dirty") { repository.WriteFile("file.txt", "local change"); }
+        string expectedHead = scenario == "restore" ? target : originalHead;
+        GitBranchService branches = new();
+        GitStatusService status = new();
+        GitHistoryService history = new();
+        IGitService git = Stub.Create<IGitService>((method, args) => method switch
+        {
+            "ExecuteAsync" => ((Func<Task>)args![0]!)(),
+            "GetLastCommitAsync" => history.GetLastCommitAsync(repository.Repository),
+            "GetLocalBranchesAsync" => branches.GetLocalBranchesAsync(repository.Repository),
+            "GetStatusAsync" => status.GetStatusAsync(repository.Repository),
+            "GetOperationStateAsync" => status.GetOperationStateAsync(repository.Repository),
+            "GetRemotesAsync" => Task.FromResult<IReadOnlyList<GitRemote>>([]),
+            "GetRemoteBranchesAsync" => Task.FromResult<IReadOnlyList<GitBranch>>([]),
+            "get_Configuration" => new GitConfigService(),
+            "get_ReferenceDetails" => new GitReferenceDetailsService(Stub.Create<IGitWorktreeService>()),
+            "get_ChangeRecovery" => new GitChangeRecoveryService(),
+            _ => throw new NotSupportedException(method)
+        });
+        int confirmations = 0;
+        IDialogService dialogs = Stub.Create<IDialogService>((method, _) => method == "ConfirmAsync"
+            ? ConfirmAsync() : throw new NotSupportedException(method));
+        IAsyncCommandExecutor executor = Stub.Create<IAsyncCommandExecutor>((_, args) => ((Func<Task>)args![0]!)());
+        BranchesViewModel model = CreateModel(out MainWindowViewModel window, git, dialogs, executor);
+        window.SetCurrentRepository(repository.Repository, []);
+        GitBranch branch = (await branches.GetLocalBranchesAsync(repository.Repository)).Single();
+        model.Branches.Add(branch);
+        model.SelectedBranch = branch;
+        await model.EnsureSelectedBranchHistoryLoadedAsync();
+
+        BranchReflogDisplayItem entry = model.SelectedBranchHistoryEntries.Single(item => item.Entry.NewHash == target);
+        Assert.IsTrue(model.RestoreBranchHistoryEntryCommand.CanExecute(entry));
+        Assert.IsFalse(model.RestoreBranchHistoryEntryCommand.CanExecute(model.SelectedBranchHistoryEntries[0]));
+        await model.RestoreBranchHistoryEntryCommand.ExecuteAsync(entry);
+
+        Assert.AreEqual(scenario == "dirty" ? 0 : 1, confirmations);
+        Assert.AreEqual(expectedHead, await repository.RunGitAsync("rev-parse", "HEAD"));
+        string expectedFile = scenario switch
+        {
+            "restore" => "second",
+            "head changed" => "new commit",
+            "dirty" => "local change",
+            _ => "fourth"
+        };
+        Assert.AreEqual(expectedFile, repository.ReadFile("file.txt"));
+        if (scenario == "restore")
+        {
+            Assert.AreEqual(originalHead, await repository.RunGitAsync("rev-parse", "main@{1}"));
+        }
+        if (scenario == "branch changed")
+        {
+            Assert.AreEqual(originalHead, await repository.RunGitAsync("rev-parse", "refs/heads/main"));
+            Assert.AreEqual("other", await repository.RunGitAsync("branch", "--show-current"));
+        }
+
+        async Task<bool> ConfirmAsync()
+        {
+            confirmations++;
+            if (scenario == "head changed")
+            {
+                repository.WriteFile("file.txt", "new commit");
+                await repository.CommitAllAsync("new commit");
+                expectedHead = await repository.RunGitAsync("rev-parse", "HEAD");
+            }
+            if (scenario == "branch changed") { await repository.RunGitAsync("switch", "-c", "other"); }
+            return scenario != "cancel";
+        }
+    }
+
+    private static BranchesViewModel CreateModel(out MainWindowViewModel window, IGitService? gitService = null,
+        IDialogService? dialogs = null, IAsyncCommandExecutor? executor = null)
     {
         StrongReferenceMessenger messenger = new();
         ILocalizationService localization = Stub.Create<ILocalizationService>((_, args) => args![0]);
@@ -525,7 +613,7 @@ public sealed class ReferenceTreeTests
             localization, git, clipboard, new TestProductInfoService(), messenger,
             Stub.Create<ISettingsService>((_, _) => new AppSettings()));
         return new BranchesViewModel(window, null!, git, localization, clipboard,
-            Stub.Create<IDialogService>(), messenger, Stub.Create<IAsyncCommandExecutor>(),
+            dialogs ?? Stub.Create<IDialogService>(), messenger, executor ?? Stub.Create<IAsyncCommandExecutor>(),
             Stub.Create<IExecutionContextService>());
     }
 }

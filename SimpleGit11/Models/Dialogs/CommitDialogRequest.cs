@@ -24,6 +24,10 @@ public sealed class CommitDialogRequest
         NoLocalCommits = noLocalCommits;
     }
 
+    public MessageEditorOperation? GenerationKind { get; init; }
+
+    public IReadOnlyList<GitCommit> GenerationCommits { get; init; } = [];
+
     public CommitDialogMode Mode { get; }
 
     public IReadOnlyList<GitChangedFile> ChangedFiles { get; }
@@ -54,11 +58,13 @@ public sealed class CommitDialogRequest
 
     public static CommitDialogRequest CreateMessageEdit(
         string initialMessage,
-        IReadOnlyList<GitChangedFile> changedFiles)
+        IReadOnlyList<GitChangedFile> changedFiles,
+        IReadOnlyList<GitCommit>? generationCommits = null,
+        MessageEditorOperation generationKind = MessageEditorOperation.Commit)
     {
         return new CommitDialogRequest(
             CommitDialogMode.EditMessage,
             changedFiles,
-            initialMessage);
+            initialMessage) { GenerationCommits = generationCommits ?? [], GenerationKind = generationKind };
     }
 }

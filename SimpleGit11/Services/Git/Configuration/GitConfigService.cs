@@ -104,10 +104,25 @@ public sealed class GitConfigService : IGitConfigService
             throwOnError: false);
     }
 
+    public async Task<string> GetFileModeAsync(ConfigScope level, RepositoryInfo? repository)
+    {
+        return await ReadConfigValueAsync(level, repository, "core.filemode", boolean: true) ?? "";
+    }
+
+    public Task SetFileModeAsync(ConfigScope level, RepositoryInfo? repository, string? value)
+    {
+        if (value is not (null or "false" or "true"))
+        {
+            throw new ArgumentException("Unsupported core.filemode value.", nameof(value));
+        }
+
+        return WriteConfigValueAsync(level, repository, "core.filemode", value);
+    }
+
     public async Task<GitPullSettings> GetPullSettingsAsync(ConfigScope level, RepositoryInfo? repository)
     {
-        string? rebase = await ReadPullValueAsync(level, repository, PullRebaseKey);
-        string? fastForward = await ReadPullValueAsync(level, repository, PullFastForwardKey);
+        string? rebase = await ReadConfigValueAsync(level, repository, PullRebaseKey);
+        string? fastForward = await ReadConfigValueAsync(level, repository, PullFastForwardKey);
         return new GitPullSettings(rebase, fastForward);
     }
 
@@ -118,7 +133,7 @@ public sealed class GitConfigService : IGitConfigService
             throw new ArgumentException("Unsupported pull.rebase value.", nameof(value));
         }
 
-        return WritePullValueAsync(level, repository, PullRebaseKey, value);
+        return WriteConfigValueAsync(level, repository, PullRebaseKey, value);
     }
 
     public Task SetPullFastForwardAsync(ConfigScope level, RepositoryInfo? repository, string? value)
@@ -128,36 +143,37 @@ public sealed class GitConfigService : IGitConfigService
             throw new ArgumentException("Unsupported pull.ff value.", nameof(value));
         }
 
-        return WritePullValueAsync(level, repository, PullFastForwardKey, value);
+        return WriteConfigValueAsync(level, repository, PullFastForwardKey, value);
     }
 
-    private async Task<string?> ReadPullValueAsync(ConfigScope level, RepositoryInfo? repository, string key)
+    private async Task<string?> ReadConfigValueAsync(ConfigScope level, RepositoryInfo? repository, string key, bool boolean = false)
     {
-        GitCommandResult result = await RunPullConfigAsync(level, repository, ["--null", "--get", key]);
+        string[] arguments = boolean ? ["--bool", "--null", "--get", key] : ["--null", "--get", key];
+        GitCommandResult result = await RunConfigAsync(level, repository, arguments);
         if (result.ExitCode == 1)
         {
             return null;
         }
 
-        EnsurePullConfigSucceeded(result);
+        EnsureConfigSucceeded(result);
         return result.StandardOutput.TrimEnd('\0');
     }
 
-    private async Task WritePullValueAsync(
+    private async Task WriteConfigValueAsync(
         ConfigScope level, RepositoryInfo? repository, string key, string? value)
     {
         string[] arguments = value is null ? ["--unset-all", key] : ["--replace-all", key, value];
-        GitCommandResult result = await RunPullConfigAsync(level, repository, arguments);
+        GitCommandResult result = await RunConfigAsync(level, repository, arguments);
         // Git returns 5 when an unset key is already absent; other failures must be surfaced.
         if (value is null && result.ExitCode == 5)
         {
             return;
         }
 
-        EnsurePullConfigSucceeded(result);
+        EnsureConfigSucceeded(result);
     }
 
-    private Task<GitCommandResult> RunPullConfigAsync(
+    private Task<GitCommandResult> RunConfigAsync(
         ConfigScope level, RepositoryInfo? repository, string[] arguments)
     {
         string scope = level switch
@@ -177,7 +193,7 @@ public sealed class GitConfigService : IGitConfigService
             new GitCommandOptions(ThrowOnError: false, UseDefaultWorkingDirectory: level == ConfigScope.Global));
     }
 
-    private static void EnsurePullConfigSucceeded(GitCommandResult result)
+    private static void EnsureConfigSucceeded(GitCommandResult result)
     {
         if (!result.IsSuccess)
         {

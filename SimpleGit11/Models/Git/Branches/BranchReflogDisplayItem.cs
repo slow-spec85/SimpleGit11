@@ -4,4 +4,5 @@ public sealed record BranchReflogDisplayItem(
     string Action,
     string Details,
     string Metadata,
-    string HashTransition);
+    string HashTransition,
+    GitReflogEntry Entry);

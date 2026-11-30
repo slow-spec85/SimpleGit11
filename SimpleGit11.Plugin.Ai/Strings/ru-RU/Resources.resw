@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- 
+    Microsoft ResX Schema 
+    
+    Version 2.0
+    
+    The primary goals of this format is to allow a simple XML format 
+    that is mostly human readable. The generation and parsing of the 
+    various data types are done through the TypeConverter classes 
+    associated with the data types.
+    
+    Example:
+    
+    ... ado.net/XML headers & schema ...
+    <resheader name="resmimetype">text/microsoft-resx</resheader>
+    <resheader name="version">2.0</resheader>
+    <resheader name="reader">System.Resources.ResXResourceReader, System.Windows.Forms, ...</resheader>
+    <resheader name="writer">System.Resources.ResXResourceWriter, System.Windows.Forms, ...</resheader>
+    <data name="Name1"><value>this is my long string</value><comment>this is a comment</comment></data>
+    <data name="Color1" type="System.Drawing.Color, System.Drawing">Blue</data>
+    <data name="Bitmap1" mimetype="application/x-microsoft.net.object.binary.base64">
+        <value>[base64 mime encoded serialized .NET Framework object]</value>
+    </data>
+    <data name="Icon1" type="System.Drawing.Icon, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
+        <value>[base64 mime encoded string representing a byte array form of the .NET Framework object]</value>
+        <comment>This is a comment</comment>
+    </data>
+                
+    There are any number of "resheader" rows that contain simple 
+    name/value pairs.
+    
+    Each data row contains a name, and value. The row also contains a 
+    type or mimetype. Type corresponds to a .NET class that support 
+    text/value conversion through the TypeConverter architecture. 
+    Classes that don't support this are serialized and stored with the 
+    mimetype set.
+    
+    The mimetype is used for serialized objects, and tells the 
+    ResXResourceReader how to depersist the object. This is currently not 
+    extensible. For a given mimetype the value must be set accordingly:
+    
+    Note - application/x-microsoft.net.object.binary.base64 is the format 
+    that the ResXResourceWriter will generate, however the reader can 
+    read any of the formats listed below.
+    
+    mimetype: application/x-microsoft.net.object.binary.base64
+    value   : The object must be serialized with 
+            : System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+            : and then encoded with base64 encoding.
+    
+    mimetype: application/x-microsoft.net.object.soap.base64
+    value   : The object must be serialized with 
+            : System.Runtime.Serialization.Formatters.Soap.SoapFormatter
+            : and then encoded with base64 encoding.
+
+    mimetype: application/x-microsoft.net.object.bytearray.base64
+    value   : The object must be serialized into a byte array 
+            : using a System.ComponentModel.TypeConverter
+            : and then encoded with base64 encoding.
+    -->
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AiSettingsTab.Content" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="AiEnabled.Header" xml:space="preserve">
+    <value>Использовать AI</value>
+  </data>
+  <data name="AiEnabled.Description" xml:space="preserve">
+    <value>Показывает функции AI в редакторах сообщений. Выбранные изменения и введённый контекст отправляются провайдеру.</value>
+  </data>
+  <data name="AiModel.Header" xml:space="preserve">
+    <value>Модель</value>
+  </data>
+  <data name="AiAutomaticModel" xml:space="preserve">
+    <value>Автоматически</value>
+  </data>
+  <data name="AiModel.Description" xml:space="preserve">
+    <value>Выберите модель или введите её имя. При автоматическом выборе используется модель по умолчанию.</value>
+  </data>
+  <data name="AiProvider.Description" xml:space="preserve">
+    <value>Выберите сервис для генерации сообщений.</value>
+  </data>
+  <data name="AiAccount.Header" xml:space="preserve">
+    <value>Учётная запись</value>
+  </data>
+  <data name="AiAccountSignedOut" xml:space="preserve">
+    <value>Вход не выполнен.</value>
+  </data>
+  <data name="AiAccountSignedIn" xml:space="preserve">
+    <value>Вход выполнен.</value>
+  </data>
+  <data name="AiInputLimit.Description" xml:space="preserve">
+    <value>Ограничивает объём изменений и контекста, отправляемых провайдеру.</value>
+  </data>
+  <data name="AiMessageLimit.Description" xml:space="preserve">
+    <value>Ограничивает длину сгенерированного сообщения.</value>
+  </data>
+  <data name="AiTimeout.Description" xml:space="preserve">
+    <value>Ограничивает время ожидания ответа или завершения входа.</value>
+  </data>
+  <data name="AiCommitRules.Description" xml:space="preserve">
+    <value>Правила для новых сообщений коммитов.</value>
+  </data>
+  <data name="AiTagRules.Description" xml:space="preserve">
+    <value>Правила для сообщений аннотированных тегов.</value>
+  </data>
+  <data name="AiCombineRules.Description" xml:space="preserve">
+    <value>Правила для сообщения, объединяющего несколько коммитов.</value>
+  </data>
+  <data name="AiAmendRules.Description" xml:space="preserve">
+    <value>Правила для сообщений при дополнении коммитов.</value>
+  </data>
+  <data name="AiLanguage.Description" xml:space="preserve">
+    <value>Определяет язык сгенерированного сообщения.</value>
+  </data>
+  <data name="AiOtherLanguage.Description" xml:space="preserve">
+    <value>Укажите язык, которого нет в списке.</value>
+  </data>
+  <data name="AiFormat.Description" xml:space="preserve">
+    <value>Определяет, будет ли сообщение содержать только заголовок или также описание.</value>
+  </data>
+  <data name="AiRequirementsCard.Header" xml:space="preserve">
+    <value>Дополнительные требования</value>
+  </data>
+  <data name="AiRequirementsCard.Description" xml:space="preserve">
+    <value>Добавьте инструкции, которые AI учтёт при создании сообщения.</value>
+  </data>
+  <data name="AiRequirementsButton.Content" xml:space="preserve">
+    <value>Изменить…</value>
+  </data>
+  <data name="AiLimitsSection.Text" xml:space="preserve">
+    <value>Ограничения</value>
+  </data>
+  <data name="AiLimitsSection.Description" xml:space="preserve">
+    <value>Объём запроса, длина сообщения и время ожидания.</value>
+  </data>
+  <data name="AiRulesSection.Text" xml:space="preserve">
+    <value>Правила генерации</value>
+  </data>
+  <data name="AiConnectionLabel.Text" xml:space="preserve">
+    <value>Подключение к провайдеру</value>
+  </data>
+  <data name="AiDisconnect.Content" xml:space="preserve">
+    <value>Выйти</value>
+  </data>
+  <data name="AiCancel.Content" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="AiContext.Header" xml:space="preserve">
+    <value>Контекст изменения</value>
+  </data>
+  <data name="AiCommitMessagePlaceholder" xml:space="preserve">
+    <value>Напишите сообщение коммита. Для генерации с ИИ опишите изменения или оставьте поле пустым и нажмите кнопку генерации.</value>
+  </data>
+  <data name="AiTagMessagePlaceholder" xml:space="preserve">
+    <value>Напишите сообщение тега. Для генерации с ИИ опишите, что отмечает тег, или оставьте поле пустым и нажмите кнопку генерации.</value>
+  </data>
+  <data name="AiGenerate.AutomationProperties.Name" xml:space="preserve">
+    <value>Сгенерировать сообщение с помощью ИИ</value>
+  </data>
+  <data name="AiGenerate.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Сгенерировать сообщение с помощью ИИ</value>
+  </data>
+  <data name="AiRefreshModels.Content" xml:space="preserve">
+    <value>Обновить модели</value>
+  </data>
+  <data name="AiInputLimit.Header" xml:space="preserve">
+    <value>Предельный объём запроса, символов</value>
+  </data>
+  <data name="AiMessageLimit.Header" xml:space="preserve">
+    <value>Предельная длина сообщения, символов</value>
+  </data>
+  <data name="AiTimeout.Header" xml:space="preserve">
+    <value>Время ожидания запроса и входа, секунд</value>
+  </data>
+  <data name="AiCommitRules.Header" xml:space="preserve">
+    <value>Сообщения коммитов</value>
+  </data>
+  <data name="AiTagRules.Header" xml:space="preserve">
+    <value>Сообщения аннотированных тегов</value>
+  </data>
+  <data name="AiCombineRules.Header" xml:space="preserve">
+    <value>Сообщения при объединении коммитов</value>
+  </data>
+  <data name="AiAmendRules.Header" xml:space="preserve">
+    <value>Сообщения при дополнении коммитов</value>
+  </data>
+  <data name="AiLanguage.Header" xml:space="preserve">
+    <value>Язык</value>
+  </data>
+  <data name="AiOtherLanguage.Header" xml:space="preserve">
+    <value>Другой язык</value>
+  </data>
+  <data name="AiFormat.Header" xml:space="preserve">
+    <value>Формат</value>
+  </data>
+  <data name="AiOther" xml:space="preserve">
+    <value>Другой</value>
+  </data>
+  <data name="AiTitleOnly" xml:space="preserve">
+    <value>Только заголовок</value>
+  </data>
+  <data name="AiTitleDescription" xml:space="preserve">
+    <value>Заголовок и описание</value>
+  </data>
+  <data name="AiRequirements" xml:space="preserve">
+    <value>Дополнительные требования</value>
+  </data>
+  <data name="AiSave" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="AiGenerationFailed" xml:space="preserve">
+    <value>Не удалось сгенерировать сообщение.</value>
+  </data>
+  <data name="AiConnectionFailed" xml:space="preserve">
+    <value>Не удалось подключиться к провайдеру.</value>
+  </data>
+  <data name="AiDisabled" xml:space="preserve">
+    <value>AI отключён.</value>
+  </data>
+  <data name="AiInputTooLargeFormat" xml:space="preserve">
+    <value>Для запроса требуется {0:N0} символов при установленном лимите {1:N0}. Увеличьте предельный объём запроса в настройках AI или сократите изменения.</value>
+  </data>
+  <data name="AiNoChanges" xml:space="preserve">
+    <value>Нет изменений для генерации сообщения.</value>
+  </data>
+  <data name="AiNoModels" xml:space="preserve">
+    <value>Для этого аккаунта нет доступных моделей.</value>
+  </data>
+  <data name="AiInvalidFormat" xml:space="preserve">
+    <value>Сгенерированное сообщение не соответствует выбранному формату.</value>
+  </data>
+  <data name="AiConnecting" xml:space="preserve">
+    <value>Ожидание провайдера…</value>
+  </data>
+  <data name="AiConnectionReady" xml:space="preserve">
+    <value>Операция завершена.</value>
+  </data>
+  <data name="AiCanceled" xml:space="preserve">
+    <value>Операция отменена или превышено время ожидания.</value>
+  </data>
+  <data name="AiLanguageRequired" xml:space="preserve">
+    <value>Укажите другой язык в настройках AI.</value>
+  </data>
+  <data name="AiProviderUnavailable" xml:space="preserve">
+    <value>Установите и выберите плагин провайдера AI.</value>
+  </data>
+  <data name="AiConnectLabel" xml:space="preserve">
+    <value>Подключиться</value>
+  </data>
+  <data name="LanguageSystem" xml:space="preserve">
+    <value>Как в системе</value>
+  </data>
+  <data name="LanguageRussian" xml:space="preserve">
+    <value>Русский</value>
+  </data>
+  <data name="LanguageEnglish" xml:space="preserve">
+    <value>English</value>
+  </data>
+</root>

@@ -108,6 +108,29 @@ public sealed class GitChangeServicesIntegrationTests
     }
 
     [TestMethod]
+    public async Task AddDirectoryAsync_NestedDirectory_IgnoresOnlyUntrackedDescendants()
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        repository.WriteFile("build/[local]/tracked.txt", "original");
+        await repository.CommitAllAsync();
+        repository.WriteFile(".gitignore", "*.tmp");
+        repository.WriteFile("build/[local]/tracked.txt", "modified");
+        repository.WriteFile("build/[local]/nested/generated.txt", "generated");
+        repository.WriteFile("build/l/generated.txt", "outside literal directory");
+        repository.WriteFile("other/build/[local]/generated.txt", "outside rooted directory");
+
+        await new GitIgnoreService().AddDirectoryAsync(repository.Repository, "build/[local]");
+
+        Assert.AreEqual($"*.tmp{Environment.NewLine}/build/\\[local\\]/{Environment.NewLine}",
+            repository.ReadFile(".gitignore"));
+        GitStatusSnapshot status = await new GitStatusService().GetStatusAsync(repository.Repository);
+        CollectionAssert.AreEquivalent(
+            new[] { ".gitignore", "build/[local]/tracked.txt", "build/l/generated.txt", "other/build/[local]/generated.txt" },
+            status.UnstagedChanges.Select(change => change.Path).ToArray());
+        Assert.IsTrue(repository.FileExists("build/[local]/nested/generated.txt"));
+    }
+
+    [TestMethod]
     public async Task DiscardFileAsync_UntrackedPathBeginningWithDash_RemovesOnlySelectedFile()
     {
         await using TemporaryGitRepository repository =

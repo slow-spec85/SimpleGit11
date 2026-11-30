@@ -14,6 +14,7 @@
         Spacing="12">
         <TextBox
             x:Uid="TagCreateNameTextBox"
+            AutomationProperties.AutomationId="TagCreateNameTextBox"
             Text="{x:Bind ViewModel.TagName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
         <TextBlock
             AutomationProperties.LiveSetting="Polite"
@@ -56,16 +57,27 @@
 
         <ToggleSwitch
             x:Uid="TagCreateAnnotatedToggleSwitch"
+            AutomationProperties.AutomationId="TagCreateAnnotatedToggleSwitch"
             IsOn="{x:Bind ViewModel.IsAnnotated, Mode=TwoWay}" />
 
+        <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsAnnotated, Mode=OneWay}">
+            <StackPanel x:Name="BeforeMessageExtensions" Spacing="8" Visibility="Collapsed" />
+            <Grid>
+                <TextBlock x:Uid="TagMessageLabel" VerticalAlignment="Center" />
+                <StackPanel x:Name="MessageHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" />
+            </Grid>
+        </StackPanel>
         <TextBox
+            x:Name="TagCreateMessageTextBox"
             x:Uid="TagCreateMessageTextBox"
             AcceptsReturn="True"
-            Height="96"
-            IsEnabled="{x:Bind ViewModel.IsAnnotated, Mode=OneWay}"
+            AutomationProperties.AutomationId="TagCreateMessageTextBox"
+            MaxHeight="192"
+            MinHeight="96"
+            ScrollViewer.VerticalScrollBarVisibility="Auto"
             Text="{x:Bind ViewModel.Message, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
             TextWrapping="Wrap"
-            ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            Visibility="{x:Bind ViewModel.IsAnnotated, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}" />
         <TextBlock
             AutomationProperties.LiveSetting="Polite"
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"

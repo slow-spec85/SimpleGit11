@@ -17,7 +17,7 @@ using SimpleGit11.Services.Execution;
 
 namespace SimpleGit11.ViewModels;
 
-public sealed partial class SettingsViewModel : AppNotificationViewModelBase
+public sealed partial class SettingsViewModel : AppNotificationViewModelBase, IRecipient<RepositoryChangedMessage>
 {
     private readonly IAsyncCommandExecutor _asyncCommandExecutor;
     private readonly MainWindowViewModel _mainWindowViewModel;
@@ -38,6 +38,8 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     private readonly Dictionary<string, string> _loadedGitValues = [];
     private Guid? _loadedContext;
     private RepositoryInfo? _loadedRepository;
+    private RepositoryInfo? _defaultRemoteOptionsRepository;
+    private ConfigOption? _selectedDefaultRemote;
     public SettingsViewModel(
         MainWindowViewModel mainWindowViewModel,
         IThemeService themeService,
@@ -93,13 +95,17 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
                 : AppSettings.DefaultEditorFontFamily;
         EditorFontSize = _settingsService.Current.EditorFontSize;
         EditorLineSpacing = _settingsService.Current.EditorLineSpacing;
-        DefaultRemoteName = _settingsService.Current.DefaultRemoteName;
         RecentRepositoriesCount = _settingsService.Current.RecentRepositoriesCount;
         OpenLastRepositoryOnStartup = _settingsService.Current.OpenLastRepositoryOnStartup;
         FetchOnRepositoryOpen = _settingsService.Current.FetchOnRepositoryOpen;
+        PullOnRepositoryOpen = _settingsService.Current.PullOnRepositoryOpen;
+        PushOnApplicationClose = _settingsService.Current.PushOnApplicationClose;
+        PushAllOnApplicationClose = _settingsService.Current.PushAllOnApplicationClose;
         RefreshOnWindowActivation = _settingsService.Current.RefreshOnWindowActivation;
+        CheckForChangesInBackground = _settingsService.Current.CheckForChangesInBackground;
         ChangesPollIntervalSeconds = _settingsService.Current.ChangesPollIntervalSeconds;
         ShowFileFolders = _settingsService.Current.ShowFileFolders;
+        ShowNavigationQuickActions = _settingsService.Current.ShowNavigationQuickActions;
         RepositoryUserName = "";
         GlobalRepositoryUserName = "";
         RepositoryEmail = "";
@@ -112,6 +118,14 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         RepositorySettingsStatus = "";
         GlobalUrlRewrites = [];
         SshIdentities = [];
+        FileModeOptions =
+        [
+            new(null, _localizationService.GetString("FileModeNotSetOption")),
+            new("true", _localizationService.GetString("FileModeTrueOption")),
+            new("false", _localizationService.GetString("FileModeFalseOption"))
+        ];
+        SelectedGlobalFileMode = FileModeOptions[0];
+        SelectedRepositoryFileMode = FileModeOptions[0];
         GlobalPullRebaseOptions = CreatePullRebaseOptions();
         GlobalPullFastForwardOptions = CreatePullFastForwardOptions();
         RepositoryPullRebaseOptions = CreatePullRebaseOptions();
@@ -120,6 +134,8 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         SelectedGlobalPullFastForward = GlobalPullFastForwardOptions[0];
         SelectedRepositoryPullRebase = RepositoryPullRebaseOptions[0];
         SelectedRepositoryPullFastForward = RepositoryPullFastForwardOptions[0];
+        UpdateDefaultRemoteOptions(_mainWindowViewModel.CurrentRepository);
+        _messenger.Register<RepositoryChangedMessage>(this);
         _isInitializing = false;
 
     }
@@ -127,13 +143,63 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     public ObservableCollection<DisplayOption<AppThemeMode>> ThemeOptions { get; }
 
     [ObservableProperty]
-    public partial string DefaultRemoteName { get; set; }
+    public partial IReadOnlyList<ConfigOption> DefaultRemoteOptions { get; private set; } = [];
+
+    public ConfigOption? SelectedDefaultRemote
+    {
+        get => _selectedDefaultRemote;
+        set
+        {
+            if (value is null || ReferenceEquals(value, _selectedDefaultRemote)
+                || _defaultRemoteOptionsRepository is not { } repository
+                || _mainWindowViewModel.CurrentRepository != repository
+                || !DefaultRemoteOptions.Any(option => ReferenceEquals(option, value)))
+            {
+                return;
+            }
+
+            _settingsService.SetDefaultRemoteName(repository, value.Value);
+            SetProperty(ref _selectedDefaultRemote, value);
+        }
+    }
+
+    public void Receive(RepositoryChangedMessage message)
+    {
+        UpdateDefaultRemoteOptions(message.Repository);
+        OnPropertyChanged(nameof(RepositorySettingsTitle));
+    }
+
+    private void UpdateDefaultRemoteOptions(RepositoryInfo? repository)
+    {
+        _defaultRemoteOptionsRepository = null;
+        ConfigOption none = new(null, _localizationService.GetString("DefaultRemoteNoneOption"));
+        IReadOnlyList<GitRemote> remotes = repository is null ? [] : _mainWindowViewModel.Remotes;
+        string? storedName = repository is null || remotes.Count == 0
+            ? null
+            : _settingsService.GetDefaultRemoteName(repository);
+        DefaultRemoteOptions = [none, .. remotes.Select(remote => new ConfigOption(remote.Name, remote.Name))];
+        _selectedDefaultRemote = DefaultRemoteOptions.FirstOrDefault(option => option.Value == storedName) ?? none;
+        OnPropertyChanged(nameof(SelectedDefaultRemote));
+        _defaultRemoteOptionsRepository = repository;
+    }
 
     [ObservableProperty]
     public partial bool FetchOnRepositoryOpen { get; set; }
 
     [ObservableProperty]
+    public partial bool PullOnRepositoryOpen { get; set; }
+
+    [ObservableProperty]
+    public partial bool PushOnApplicationClose { get; set; }
+
+    [ObservableProperty]
+    public partial bool PushAllOnApplicationClose { get; set; }
+
+    [ObservableProperty]
     public partial bool RefreshOnWindowActivation { get; set; }
+
+    [ObservableProperty]
+    public partial bool CheckForChangesInBackground { get; set; }
 
     [ObservableProperty]
     public partial double ChangesPollIntervalSeconds { get; set; }
@@ -141,6 +207,14 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     public int MinimumChangesPollIntervalSeconds => AppSettings.MinimumChangesPollIntervalSeconds;
 
     public int MaximumChangesPollIntervalSeconds => AppSettings.MaximumChangesPollIntervalSeconds;
+
+    partial void OnCheckForChangesInBackgroundChanged(bool value)
+    {
+        if (!_isInitializing)
+        {
+            _settingsService.SetCheckForChangesInBackground(value);
+        }
+    }
 
     partial void OnChangesPollIntervalSecondsChanged(double value)
     {
@@ -169,6 +243,17 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     }
 
     [ObservableProperty]
+    public partial bool ShowNavigationQuickActions { get; set; }
+
+    partial void OnShowNavigationQuickActionsChanged(bool oldValue, bool newValue)
+    {
+        if (_isInitializing) { return; }
+        _settingsService.SetShowNavigationQuickActions(newValue);
+        _messenger.Send(new PropertyChangedMessage<bool>(
+            this, nameof(AppSettings.ShowNavigationQuickActions), oldValue, newValue));
+    }
+
+    [ObservableProperty]
     public partial double RecentRepositoriesCount { get; set; }
 
     [ObservableProperty]
@@ -191,14 +276,6 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         }
     }
 
-    partial void OnDefaultRemoteNameChanged(string value)
-    {
-        if (!_isInitializing)
-        {
-            _settingsService.SetDefaultRemoteName(value);
-        }
-    }
-
     partial void OnFetchOnRepositoryOpenChanged(bool value)
     {
         if (!_isInitializing)
@@ -206,6 +283,31 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             _settingsService.SetFetchOnRepositoryOpen(value);
         }
     }
+
+    partial void OnPullOnRepositoryOpenChanged(bool value)
+    {
+        if (!_isInitializing)
+        {
+            _settingsService.SetPullOnRepositoryOpen(value);
+        }
+    }
+
+    partial void OnPushOnApplicationCloseChanged(bool value)
+    {
+        if (!_isInitializing)
+        {
+            _settingsService.SetPushOnApplicationClose(value);
+        }
+    }
+
+    partial void OnPushAllOnApplicationCloseChanged(bool value)
+    {
+        if (!_isInitializing)
+        {
+            _settingsService.SetPushAllOnApplicationClose(value);
+        }
+    }
+
     partial void OnRefreshOnWindowActivationChanged(bool value)
     {
         if (!_isInitializing)
@@ -217,6 +319,20 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     public ObservableCollection<DisplayOption<AppLanguage>> LanguageOptions { get; }
     public ObservableCollection<string> EditorFontFamilyOptions { get; }
     public sealed record ConfigOption(string? Value, string DisplayName);
+
+    public IReadOnlyList<ConfigOption> FileModeOptions { get; }
+
+    [ObservableProperty]
+    public partial ConfigOption SelectedGlobalFileMode { get; set; }
+
+    [ObservableProperty]
+    public partial ConfigOption SelectedRepositoryFileMode { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsGlobalFileModeLoaded { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsRepositoryFileModeLoaded { get; private set; }
 
     public ObservableCollection<ConfigOption> GlobalPullRebaseOptions { get; }
     public ObservableCollection<ConfigOption> GlobalPullFastForwardOptions { get; }
@@ -244,6 +360,10 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     public string GlobalGitSettingsTitle => string.Format(
         _localizationService.GetString("GlobalGitSettingsTitleFormat"),
         _executionContextService.Current.DisplayMachineName);
+
+    public string RepositorySettingsTitle => _mainWindowViewModel.CurrentRepository is { } repository
+        ? string.Format(_localizationService.GetString("RepositorySettingsTitleFormat"), repository.Name)
+        : _localizationService.GetString("NoRepositoryOpen");
 
     public string SshSettingsTitle => string.Format(
         _localizationService.GetString("SshSettingsTitleFormat"),
@@ -302,6 +422,9 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
 
     [ObservableProperty]
     public partial string RepositorySettingsStatus { get; private set; }
+
+    [ObservableProperty]
+    public partial string GlobalGitSettingsStatus { get; private set; } = "";
 
     [ObservableProperty]
     public partial IReadOnlyList<GitUrlRewrite> GlobalUrlRewrites { get; private set; }
@@ -392,7 +515,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         if (_loadedContext != contextId)
         {
             _loadedGitValues.Clear();
-            ResetPullSettings();
+            ResetGitConfigSelections();
             _loadedContext = contextId;
             _loadedRepository = null;
         }
@@ -402,6 +525,9 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             { _loadedGitValues.Remove(key); }
             _savedRepositoryPullSettings = null;
             IsRepositoryPullSettingsLoaded = false;
+            _loadedGitValues.Remove(nameof(SelectedRepositoryFileMode));
+            IsRepositoryFileModeLoaded = false;
+            SelectedRepositoryFileMode = FileModeOptions[0];
             _loadedRepository = repository;
         }
         try
@@ -412,6 +538,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
                 [nameof(GlobalRepositoryEmail)] = _gitService.Configuration.GetUserEmailAsync(ConfigScope.Global, null),
                 [nameof(InitialBranchName)] = _gitService.Configuration.GetInitialBranchNameAsync(ConfigScope.Global, null),
                 [nameof(GlobalPushDefaultRemote)] = _gitService.Configuration.GetPushDefaultRemoteAsync(ConfigScope.Global, null),
+                [nameof(SelectedGlobalFileMode)] = _gitService.Configuration.GetFileModeAsync(ConfigScope.Global, null),
                 [nameof(SshCommand)] = _gitService.Configuration.GetGlobalSshCommandAsync()
             };
             Task<bool> helperTask = _gitService.Configuration.IsGlobalCredentialHelperManagerConfiguredAsync();
@@ -420,6 +547,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             Task<GitPullSettings>? localPullTask = repository is null ? null : _gitService.Configuration.GetPullSettingsAsync(ConfigScope.Local, repository);
             if (repository is not null)
             {
+                values[nameof(SelectedRepositoryFileMode)] = _gitService.Configuration.GetFileModeAsync(ConfigScope.Local, repository);
                 values[nameof(RepositoryUserName)] = _gitService.Configuration.GetUserNameAsync(ConfigScope.Local, repository);
                 values[nameof(RepositoryEmail)] = _gitService.Configuration.GetUserEmailAsync(ConfigScope.Local, repository);
                 values[nameof(RepositoryPushDefaultRemote)] = _gitService.Configuration.GetPushDefaultRemoteAsync(ConfigScope.Local, repository);
@@ -440,9 +568,15 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             Apply(nameof(UseCredentialHelperManager), (await helperTask).ToString(), UseCredentialHelperManager.ToString(), value => UseCredentialHelperManager = bool.Parse(value));
             IReadOnlyList<GitUrlRewrite> rewrites = await rewritesTask;
             if (!GlobalUrlRewrites.SequenceEqual(rewrites)) { GlobalUrlRewrites = rewrites; }
+            Apply(nameof(SelectedGlobalFileMode), await values[nameof(SelectedGlobalFileMode)], SelectedGlobalFileMode.Value ?? "",
+                value => SelectedGlobalFileMode = FileModeOptions.Single(option => (option.Value ?? "") == value));
+            IsGlobalFileModeLoaded = true;
             ApplyPullSettings(ConfigScope.Global, await globalPullTask);
             if (repository is not null)
             {
+                Apply(nameof(SelectedRepositoryFileMode), await values[nameof(SelectedRepositoryFileMode)], SelectedRepositoryFileMode.Value ?? "",
+                    value => SelectedRepositoryFileMode = FileModeOptions.Single(option => (option.Value ?? "") == value));
+                IsRepositoryFileModeLoaded = true;
                 ApplyPullSettings(ConfigScope.Local, await localPullTask!);
                 Apply(nameof(RepositoryUserName), await values[nameof(RepositoryUserName)], RepositoryUserName, value => RepositoryUserName = value);
                 Apply(nameof(RepositoryEmail), await values[nameof(RepositoryEmail)], RepositoryEmail, value => RepositoryEmail = value);
@@ -457,6 +591,8 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             }
             else
             {
+                IsRepositoryFileModeLoaded = false;
+                SelectedRepositoryFileMode = FileModeOptions[0];
                 _savedRepositoryPullSettings = null;
                 IsRepositoryPullSettingsLoaded = false;
                 SelectedRepositoryPullRebase = RepositoryPullRebaseOptions[0];
@@ -472,7 +608,9 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         {
             if (_executionContextService.Current.Id != contextId
                 || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
-            ResetPullSettings();
+            ResetGitConfigSelections();
+            _loadedGitValues.Remove(nameof(SelectedGlobalFileMode));
+            _loadedGitValues.Remove(nameof(SelectedRepositoryFileMode));
             ShowGitConfigError(exception, "GitConfigReadFailed");
         }
 
@@ -486,6 +624,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     public Task RefreshSettingsAsync()
     {
         OnPropertyChanged(nameof(GlobalGitSettingsTitle));
+        OnPropertyChanged(nameof(RepositorySettingsTitle));
         OnPropertyChanged(nameof(SshSettingsTitle));
         IsLocalContext = _executionContextService.Current.IsLocal;
         return RefreshSettingsCoreAsync();
@@ -493,7 +632,21 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
 
     private async Task RefreshSettingsCoreAsync()
     {
-        await Task.WhenAll(ReadGitConfig(), LoadSshIdentitiesAsync());
+        await Task.WhenAll(ReadGitConfig(), LoadSshIdentitiesAsync(), RefreshDefaultRemoteOptionsAsync());
+    }
+
+    private async Task RefreshDefaultRemoteOptionsAsync()
+    {
+        RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
+        if (repository is not null)
+        {
+            await _mainWindowViewModel.RefreshRemotesAsync();
+        }
+
+        if (_mainWindowViewModel.CurrentRepository == repository)
+        {
+            UpdateDefaultRemoteOptions(repository);
+        }
     }
 
     private ObservableCollection<ConfigOption> CreatePullRebaseOptions() =>
@@ -534,8 +687,12 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         return option;
     }
 
-    private void ResetPullSettings()
+    private void ResetGitConfigSelections()
     {
+        IsGlobalFileModeLoaded = false;
+        IsRepositoryFileModeLoaded = false;
+        SelectedGlobalFileMode = FileModeOptions[0];
+        SelectedRepositoryFileMode = FileModeOptions[0];
         IsGlobalPullSettingsLoaded = false;
         IsRepositoryPullSettingsLoaded = false;
         _savedGlobalPullSettings = null;
@@ -569,6 +726,18 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             SelectedRepositoryPullFastForward = FindPullOption(RepositoryPullFastForwardOptions, fastForward, 4);
             _savedRepositoryPullSettings = settings;
             IsRepositoryPullSettingsLoaded = true;
+        }
+    }
+
+    private async Task SaveFileModeAsync(ConfigScope scope, RepositoryInfo? repository)
+    {
+        bool loaded = scope == ConfigScope.Global ? IsGlobalFileModeLoaded : IsRepositoryFileModeLoaded;
+        string key = scope == ConfigScope.Global ? nameof(SelectedGlobalFileMode) : nameof(SelectedRepositoryFileMode);
+        string? value = scope == ConfigScope.Global ? SelectedGlobalFileMode.Value : SelectedRepositoryFileMode.Value;
+        if (loaded && _loadedGitValues.TryGetValue(key, out string? saved) && (value ?? "") != saved)
+        {
+            await _gitService.Configuration.SetFileModeAsync(scope, repository, value);
+            _loadedGitValues[key] = value ?? "";
         }
     }
 
@@ -731,9 +900,9 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
     }
 
     [RelayCommand(FlowExceptionsToTaskScheduler = true)]
-    private Task OnSaveRepositorySettingsAsync()
+    private Task OnSaveRepositorySettingsAsync(string? scope)
     {
-        return _asyncCommandExecutor.ExecuteAsync(SaveRepositorySettingsCoreAsync);
+        return _asyncCommandExecutor.ExecuteAsync(() => SaveRepositorySettingsCoreAsync(scope));
     }
 
     [RelayCommand(CanExecute = nameof(CanManageSshIdentities), FlowExceptionsToTaskScheduler = true)]
@@ -868,30 +1037,47 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
             : null;
     }
 
-    private async Task SaveRepositorySettingsCoreAsync()
+    private async Task SaveRepositorySettingsCoreAsync(string? scope)
     {
         ClearNotification();
-        RepositorySettingsStatus = "";
+        bool saveGlobal = scope is null or "global";
+        bool saveLocal = scope is null or "local";
+        if (saveGlobal) { GlobalGitSettingsStatus = ""; }
+        if (saveLocal) { RepositorySettingsStatus = ""; }
+        if (scope == "local" && _mainWindowViewModel.CurrentRepository is null)
+        {
+            RepositorySettingsStatus = _localizationService.GetString("NoRepositoryOpen");
+            return;
+        }
 
         try
         {
-            await SaveGlobalGitSettingsAsync();
-            await SaveCurrentRepositoryGitSettingsAsync();
-            await _mainWindowViewModel.RefreshCurrentUserAsync();
-            await SaveCredentialHelperSettingsAsync();
+            if (saveGlobal)
+            {
+                await SaveGlobalGitSettingsAsync();
+                await SaveCredentialHelperSettingsAsync();
+                _loadedGitValues[nameof(GlobalRepositoryUserName)] = GlobalRepositoryUserName;
+                _loadedGitValues[nameof(GlobalRepositoryEmail)] = GlobalRepositoryEmail;
+                _loadedGitValues[nameof(InitialBranchName)] = InitialBranchName;
+                _loadedGitValues[nameof(GlobalPushDefaultRemote)] = GlobalPushDefaultRemote;
+                _loadedGitValues[nameof(SshCommand)] = SshCommand;
+                _loadedGitValues[nameof(UseSshCommandOverride)] = UseSshCommandOverride.ToString();
+                _loadedGitValues[nameof(UseCredentialHelperManager)] = UseCredentialHelperManager.ToString();
+            }
 
-            _loadedGitValues[nameof(GlobalRepositoryUserName)] = GlobalRepositoryUserName;
-            _loadedGitValues[nameof(GlobalRepositoryEmail)] = GlobalRepositoryEmail;
-            _loadedGitValues[nameof(InitialBranchName)] = InitialBranchName;
-            _loadedGitValues[nameof(GlobalPushDefaultRemote)] = GlobalPushDefaultRemote;
-            _loadedGitValues[nameof(SshCommand)] = SshCommand;
-            _loadedGitValues[nameof(UseSshCommandOverride)] = UseSshCommandOverride.ToString();
-            _loadedGitValues[nameof(UseCredentialHelperManager)] = UseCredentialHelperManager.ToString();
-            _loadedGitValues[nameof(RepositoryUserName)] = RepositoryUserName;
-            _loadedGitValues[nameof(RepositoryEmail)] = RepositoryEmail;
-            _loadedGitValues[nameof(RepositoryPushDefaultRemote)] = RepositoryPushDefaultRemote;
-            _loadedGitValues[nameof(RepositorySshKeyPath)] = RepositorySshKeyPath;
-            RepositorySettingsStatus = _localizationService.GetString("RepositorySettingsSaved");
+            if (saveLocal)
+            {
+                await SaveCurrentRepositoryGitSettingsAsync();
+                _loadedGitValues[nameof(RepositoryUserName)] = RepositoryUserName;
+                _loadedGitValues[nameof(RepositoryEmail)] = RepositoryEmail;
+                _loadedGitValues[nameof(RepositoryPushDefaultRemote)] = RepositoryPushDefaultRemote;
+                _loadedGitValues[nameof(RepositorySshKeyPath)] = RepositorySshKeyPath;
+            }
+
+            await _mainWindowViewModel.RefreshCurrentUserAsync();
+            string status = _localizationService.GetString("RepositorySettingsSaved");
+            if (saveGlobal) { GlobalGitSettingsStatus = status; }
+            if (saveLocal) { RepositorySettingsStatus = status; }
         }
         catch (Exception exception)
         {
@@ -927,6 +1113,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
 
     private async Task SaveGlobalGitSettingsAsync()
     {
+        await SaveFileModeAsync(ConfigScope.Global, null);
         await SavePullSettingsAsync(ConfigScope.Global, null);
         if (UseSshCommandOverride && !string.IsNullOrWhiteSpace(SshCommand))
         {
@@ -990,6 +1177,7 @@ public sealed partial class SettingsViewModel : AppNotificationViewModelBase
         RepositoryInfo? currentRepository = _mainWindowViewModel.CurrentRepository;
         if (currentRepository is not null)
         {
+            await SaveFileModeAsync(ConfigScope.Local, currentRepository);
             await SavePullSettingsAsync(ConfigScope.Local, currentRepository);
             if (string.IsNullOrWhiteSpace(RepositoryPushDefaultRemote))
             {

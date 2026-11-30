@@ -13,14 +13,13 @@ public sealed partial class SynchronizationPage : Page, IPageRefreshTarget, IRem
     {
         ViewModel = App.GetService<SynchronizationViewModel>();
         InitializeComponent();
-        ViewModel.InitializeDispatcherQueue(DispatcherQueue);
     }
 
     public SynchronizationViewModel ViewModel { get; }
 
     public Task RefreshAsync()
     {
-        return ViewModel.RefreshSynchronizationPageAsync();
+        return ViewModel.RefreshSynchronizationLocalAsync();
     }
 
     public Task RefreshSelectedRemoteAsync()

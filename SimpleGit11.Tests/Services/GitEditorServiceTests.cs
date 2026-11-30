@@ -5,6 +5,8 @@ using SimpleGit11.Tests.TestInfrastructure;
 using SimpleGit11.Services.Execution;
 using SimpleGit11.Services.Execution.Local;
 using System.Reflection;
+using System.Diagnostics;
+using System.Text;
 using Stub = SimpleGit11.Tests.ViewModels.SettingsPullSettingsTests.ServiceStub;
 using SimpleGit11.Models;
 using SimpleGit11.Presentation.Commits;
@@ -14,6 +16,59 @@ namespace SimpleGit11.Tests.Services;
 [TestClass]
 public sealed class GitEditorServiceTests
 {
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task LocalEditor_WaitsForLockedResponse(bool accepted)
+    {
+        using TemporaryDirectory directory = new();
+        string prefix = Path.Combine(directory.Path, "editor");
+        string input = directory.CreateFile("message.txt", "original");
+        ProcessStartInfo startInfo = new(GetHelperPath())
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true
+        };
+        startInfo.ArgumentList.Add("message");
+        startInfo.ArgumentList.Add(input);
+        startInfo.Environment["SIMPLEGIT_EDITOR_SESSION"] = prefix;
+        startInfo.Environment["SIMPLEGIT_EDITOR_HOST"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        using Process helper = Process.Start(startInfo)!;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        try
+        {
+            string request = prefix + ".request";
+            while (!File.Exists(request))
+            {
+                Assert.IsFalse(helper.HasExited);
+                await Task.Delay(20, timeout.Token);
+            }
+
+            string id = (await File.ReadAllTextAsync(request, timeout.Token)).Split('\n')[0];
+            string response = prefix + "." + id + ".response";
+            await using (FileStream lockedResponse = new(response, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await lockedResponse.WriteAsync(Encoding.UTF8.GetBytes(accepted ? "1\nИзменено\n\nТело" : "0\n"), timeout.Token);
+                await lockedResponse.FlushAsync(timeout.Token);
+                await Task.Delay(500, timeout.Token);
+                Assert.IsFalse(helper.HasExited, "The editor must wait for the response lock to be released.");
+            }
+
+            await helper.WaitForExitAsync(timeout.Token);
+            Assert.AreEqual(accepted ? 0 : 1, helper.ExitCode, await helper.StandardError.ReadToEndAsync());
+            Assert.AreEqual(accepted ? "Изменено\n\nТело" : "original", await File.ReadAllTextAsync(input, timeout.Token));
+        }
+        finally
+        {
+            if (!helper.HasExited)
+            {
+                helper.Kill(entireProcessTree: true);
+                await helper.WaitForExitAsync();
+            }
+        }
+    }
+
     [TestMethod]
     [DataRow("\r")]
     [DataRow("\u2028")]
@@ -509,15 +564,10 @@ public sealed class GitEditorServiceTests
 
     private static GitEditorService CreateService(Func<bool, string, Task<string?>> edit, bool remote = false, bool windowsPaths = false)
     {
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "SimpleGit11.slnx"))) { root = root.Parent; }
-        Assert.IsNotNull(root);
-        string configuration = typeof(GitEditorService).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
-        string helper = Path.Combine(root.FullName, "SimpleGit11", "bin", "x64", configuration, "net8.0-windows10.0.19041.0", "win-x64", "SimpleGit11.GitEditor.exe");
         GitCommandRunner runner = new();
         if (!remote)
         {
-            return new GitEditorService(runner, edit, helperPath: helper);
+            return new GitEditorService(runner, edit, helperPath: GetHelperPath());
         }
 
         IExecutionRuntime runtime = Stub.Create<IExecutionRuntime>((method, _) => method switch
@@ -532,6 +582,15 @@ public sealed class GitEditorServiceTests
             ? new SimpleGit11.Services.Execution.ExecutionContext(Guid.NewGuid(), 0, "ssh-test", null, runtime)
             : throw new NotSupportedException(method));
         return new GitEditorService(runner, edit, context, helperPath: "Windows helper must not be required on remote hosts");
+    }
+
+    private static string GetHelperPath()
+    {
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "SimpleGit11.slnx"))) { root = root.Parent; }
+        Assert.IsNotNull(root);
+        string configuration = typeof(GitEditorService).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+        return Path.Combine(root.FullName, "SimpleGit11", "bin", "x64", configuration, "net8.0-windows10.0.19041.0", "win-x64", "SimpleGit11.GitEditor.exe");
     }
 
     private static string[] Instructions(string text) => text.Split('\n')

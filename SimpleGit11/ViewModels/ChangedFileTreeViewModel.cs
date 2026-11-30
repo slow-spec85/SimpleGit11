@@ -174,12 +174,24 @@ public sealed partial class ChangedFileTreeViewModel : ObservableObject
     }
 
     private GitChangedFile[] _files = [];
+    private HashSet<string> _foldersWithUnstagedChanges = new(StringComparer.Ordinal);
 
-    public void Refresh(IEnumerable<GitChangedFile> files)
+    public void Refresh(IEnumerable<GitChangedFile> files, IEnumerable<GitChangedFile>? unfilteredFiles = null)
     {
         GitChangedFile[] snapshot = files.ToArray();
-        if (_files.SequenceEqual(snapshot)) { return; }
+        HashSet<string> foldersWithUnstagedChanges = new(StringComparer.Ordinal);
+        foreach (GitChangedFile file in unfilteredFiles ?? [])
+        {
+            if (file.IsStaged) { continue; }
+            string path = file.Path.Replace('\\', '/');
+            for (int separator = path.LastIndexOf('/'); separator > 0; separator = path.LastIndexOf('/', separator - 1))
+            {
+                if (!foldersWithUnstagedChanges.Add(path[..separator])) { break; }
+            }
+        }
+        if (_files.SequenceEqual(snapshot) && _foldersWithUnstagedChanges.SetEquals(foldersWithUnstagedChanges)) { return; }
         _files = snapshot;
+        _foldersWithUnstagedChanges = foldersWithUnstagedChanges;
         files = snapshot;
         Dictionary<string, bool> expansion = EnumerateFolders(Roots)
             .ToDictionary(item => item.Path, item => item.IsExpanded, StringComparer.Ordinal);
@@ -216,7 +228,7 @@ public sealed partial class ChangedFileTreeViewModel : ObservableObject
         }
         else { Roots = snapshotRoots; }
 
-        static IReadOnlyList<ChangedFileTreeItemViewModel> Reconcile(
+        IReadOnlyList<ChangedFileTreeItemViewModel> Reconcile(
             IReadOnlyList<ChangedFileTreeItemViewModel> existing, IEnumerable<ChangedFileTreeItemViewModel> incoming,
             ChangedFileTreeItemViewModel? parent)
         {
@@ -235,7 +247,7 @@ public sealed partial class ChangedFileTreeViewModel : ObservableObject
                     node.Children.Clear();
                     node.Children.AddRange(children);
                 }
-                node.UpdateFolderStat();
+                node.UpdateFolderSummary(foldersWithUnstagedChanges.Contains(node.Path));
                 result.Add(node);
             }
             return CollectionSynchronization.ReuseItems(existing, result, item => (item.Path, item.IsFolder, item.File?.State));

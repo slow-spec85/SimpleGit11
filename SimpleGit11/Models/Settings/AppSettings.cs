@@ -14,14 +14,18 @@ public sealed class AppSettings
 
     public AppLanguage Language { get; set; } = AppLanguage.System;
 
-    public string DefaultRemoteName { get; set; } = "origin";
 
     public bool FetchOnRepositoryOpen { get; set; }
+    public bool PullOnRepositoryOpen { get; set; }
+    public bool PushOnApplicationClose { get; set; }
+    public bool PushAllOnApplicationClose { get; set; }
 
     public bool RefreshOnWindowActivation { get; set; }
+    public bool CheckForChangesInBackground { get; set; } = true;
     public int ChangesPollIntervalSeconds { get; set; } = DefaultChangesPollIntervalSeconds;
 
     public bool ShowFileFolders { get; set; }
+    public bool ShowNavigationQuickActions { get; set; } = true;
 
     public int RecentRepositoriesCount { get; set; } = DefaultRecentRepositoriesCount;
 

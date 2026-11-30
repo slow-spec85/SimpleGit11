@@ -9,6 +9,37 @@ namespace SimpleGit11.Tests.Services;
 public sealed class GitHistoryServiceTests
 {
     [TestMethod]
+    public async Task FindCommitsAsync_FindsLiteralMessageAndShaOnAnotherBranch()
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        await repository.RunGitAsync("commit", "--allow-empty", "-m", "initial");
+        await repository.RunGitAsync("switch", "-c", "feature");
+        await repository.RunGitAsync("commit", "--allow-empty", "-m", "Fix [API]", "-m", "Second paragraph");
+        string hash = await repository.RunGitAsync("rev-parse", "HEAD");
+        await repository.RunGitAsync("switch", "main");
+        await repository.RunGitAsync("commit", "--allow-empty", "-m", "Unrelated API change");
+        GitHistoryService service = new();
+
+        foreach (string query in new[] { " [api] ", "second paragraph", hash[..9], hash })
+        {
+            IReadOnlyList<GitCommit> commits = await service.FindCommitsAsync(
+                repository.Repository, query, CancellationToken.None);
+            Assert.AreEqual(hash, commits.Single().Hash);
+        }
+
+        Assert.IsEmpty(await service.FindCommitsAsync(repository.Repository, "--all", CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task FindCommitsAsync_ReturnsNoResultsWhenRepositoryHasNoCommits()
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        GitHistoryService service = new();
+
+        Assert.IsEmpty(await service.FindCommitsAsync(repository.Repository, "missing", CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task GetRemainingCommitsAsync_ReadsAllRemainingWithOneMetadataSnapshot()
     {
         await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();

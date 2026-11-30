@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using SimpleGit11.Models;
 using SimpleGit11.Services.Git.Execution;
@@ -16,6 +17,8 @@ namespace SimpleGit11.Services;
 public sealed class GitHistoryService : IGitHistoryService
 {
     private const int DefaultCommitCount = 300;
+    private const int QuickSearchLimit = 20;
+    private const string CommitFormat = "--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%ad%x1f%s%x1f%B%x1f%P%x1e";
     private const char RecordSeparator = '\x1e';
     private const char UnitSeparator = '\x1f';
     private readonly IGitCommandRunner _commandRunner;
@@ -43,13 +46,49 @@ public sealed class GitHistoryService : IGitHistoryService
         return (await ReadCommitsAsync(repository, skip, null)).Commits;
     }
 
+    public async Task<IReadOnlyList<GitCommit>> FindCommitsAsync(
+        RepositoryInfo repository, string query, CancellationToken cancellationToken)
+    {
+        query = query.Trim();
+        if (query.Length == 0) { return []; }
+
+        IReadOnlyList<GitCommit> hashMatches = [];
+        if (query.Length is >= 4 and <= 64 && query.All(Uri.IsHexDigit))
+        {
+            GitCommandResult revision = await _commandRunner.RunAsync(
+                repository.Path, ["rev-parse", "--verify", "--quiet", "--end-of-options", $"{query}^{{commit}}"],
+                new GitCommandOptions(ThrowOnError: false), cancellationToken);
+            string hash = revision.StandardOutput.Trim();
+            if (revision.IsSuccess && hash.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            {
+                hashMatches = ParseCommits(await ReadSearchLogAsync(
+                    repository, ["-1", hash, "--"], cancellationToken));
+            }
+        }
+
+        string output = await ReadSearchLogAsync(repository,
+            ["--all", $"--max-count={QuickSearchLimit}", "--fixed-strings", "--regexp-ignore-case", $"--grep={query}", "--"],
+            cancellationToken);
+        return hashMatches.Concat(ParseCommits(output))
+            .DistinctBy(commit => commit.Hash).Take(QuickSearchLimit).ToArray();
+    }
+
+    private async Task<string> ReadSearchLogAsync(
+        RepositoryInfo repository, string[] arguments, CancellationToken cancellationToken)
+    {
+        GitCommandResult result = await _commandRunner.RunAsync(
+            repository.Path, ["log", "--date=iso-strict", CommitFormat, .. arguments],
+            cancellationToken: cancellationToken);
+        return result.StandardOutput;
+    }
+
     private async Task<GitCommitPage> ReadCommitsAsync(RepositoryInfo repository, int skip, int? count)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
         int? requestedCount = count + 1;
         List<string> arguments = ["log", $"--skip={skip}", "--topo-order", "--date=iso-strict",
-            "--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%ad%x1f%s%x1f%B%x1f%P%x1e"];
+            CommitFormat];
         if (requestedCount.HasValue) { arguments.Add($"--max-count={requestedCount.Value}"); }
         Task<string> logTask = RunGitAsync(repository, arguments.ToArray());
         Task<IReadOnlySet<string>> synchronizedHashesTask = GetSynchronizedCommitHashesAsync(repository);
@@ -71,7 +110,7 @@ public sealed class GitHistoryService : IGitHistoryService
             "log",
             "-1",
             "--date=iso-strict",
-            $"--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%ad%x1f%s%x1f%B%x1f%P%x1e");
+            CommitFormat);
 
         return ParseCommits(output).FirstOrDefault()
             ?? new GitCommit("", "", "", "", null, "", "");

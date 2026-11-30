@@ -42,10 +42,37 @@ public sealed class ExecutionRepositoryDiscoveryService : IExecutionRepositoryDi
         }
 
         string[] identity = rootResult.StandardOutput.TrimEnd('\r', '\n').Split('\n');
-        if (identity.Length != 3) { return null; }
+        // Git older than 2.31 echoes the unsupported option before the three paths.
+        bool needsLegacyPaths = identity.Length == 4 && identity[0].TrimEnd('\r') == "--path-format=absolute";
+        if (needsLegacyPaths)
+        {
+            // Keep the prefix between paths so it is preserved when empty at the root.
+            rootResult = await RunAsync(
+                path,
+                ["rev-parse", "--show-toplevel", "--show-prefix", "--git-dir", "--git-common-dir"],
+                cancellationToken);
+            identity = rootResult.StandardOutput.TrimEnd('\r', '\n').Split('\n');
+        }
+
+        if (!rootResult.IsSuccess || identity.Length != (needsLegacyPaths ? 4 : 3))
+        {
+            return null;
+        }
+
         string root = paths.Normalize(identity[0].TrimEnd('\r'));
-        string gitDirectory = paths.Normalize(identity[1].TrimEnd('\r'));
-        string commonDirectory = paths.Normalize(identity[2].TrimEnd('\r'));
+        string gitDirectory;
+        string commonDirectory;
+        if (needsLegacyPaths)
+        {
+            string workingDirectory = paths.Combine(root, identity[1].TrimEnd('\r'));
+            gitDirectory = ResolveGitDirectory(paths, workingDirectory, identity[2].TrimEnd('\r'));
+            commonDirectory = ResolveGitDirectory(paths, workingDirectory, identity[3].TrimEnd('\r'));
+        }
+        else
+        {
+            gitDirectory = paths.Normalize(identity[1].TrimEnd('\r'));
+            commonDirectory = paths.Normalize(identity[2].TrimEnd('\r'));
+        }
         Task<GitCommandResult> branchTask = RunAsync(root,
             ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
         GitCommandResult branchResult = await branchTask;
@@ -77,6 +104,14 @@ public sealed class ExecutionRepositoryDiscoveryService : IExecutionRepositoryDi
             commonDirectory,
             mainWorktreePath,
             isMainWorktree);
+    }
+
+    private static string ResolveGitDirectory(IRepositoryPathService paths, string workingDirectory, string gitDirectory)
+    {
+        bool isAbsolute = paths.Style == RepositoryPathStyle.Windows
+            ? Path.IsPathFullyQualified(gitDirectory)
+            : gitDirectory.StartsWith('/');
+        return paths.Normalize(isAbsolute ? gitDirectory : paths.Combine(workingDirectory, gitDirectory));
     }
 
     private Task<GitCommandResult> RunAsync(

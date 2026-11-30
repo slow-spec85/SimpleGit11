@@ -1,5 +1,6 @@
 using SimpleGit11.Models;
 using SimpleGit11.Services;
+using SimpleGit11.Services.Execution;
 using SimpleGit11.Tests.TestInfrastructure;
 
 namespace SimpleGit11.Tests.Services;
@@ -7,6 +8,19 @@ namespace SimpleGit11.Tests.Services;
 [TestClass]
 public sealed class SettingsServiceTests
 {
+    [TestMethod]
+    public void ShowNavigationQuickActions_DefaultsToVisibleAndSurvivesReload()
+    {
+        MemoryLocalSettingsStore store = new();
+        SettingsService service = CreateService(store);
+
+        Assert.IsTrue(service.Current.ShowNavigationQuickActions);
+        service.SetShowNavigationQuickActions(false);
+        Assert.IsFalse(CreateService(store).Current.ShowNavigationQuickActions);
+        service.SetShowNavigationQuickActions(true);
+        Assert.IsTrue(CreateService(store).Current.ShowNavigationQuickActions);
+    }
+
     [TestMethod]
     public void ShowFileFolders_DefaultsToFlatAndSurvivesReload()
     {
@@ -80,11 +94,45 @@ public sealed class SettingsServiceTests
     }
 
     [TestMethod]
-    public void RepositoryOpening_DefaultsPreserveManualFetchAndOrigin()
+    [DataRow(null, true)]
+    [DataRow("False", false)]
+    [DataRow("invalid", true)]
+    public void BackgroundChangesCheck_LoadsStoredValueOrDefaultsToEnabled(string? storedValue, bool expected)
+    {
+        MemoryLocalSettingsStore store = new();
+        if (storedValue is not null)
+        {
+            store.SetString(nameof(AppSettings.CheckForChangesInBackground), storedValue);
+        }
+
+        Assert.AreEqual(expected, CreateService(store).Current.CheckForChangesInBackground);
+    }
+
+    [TestMethod]
+    public void BackgroundChangesCheck_SavesImmediatelyAndKeepsThePollingInterval()
+    {
+        MemoryLocalSettingsStore store = new();
+        SettingsService service = CreateService(store);
+        service.SetChangesPollIntervalSeconds(15);
+
+        service.SetCheckForChangesInBackground(false);
+        Assert.IsFalse(service.Current.CheckForChangesInBackground);
+        service = CreateService(store);
+        Assert.IsFalse(service.Current.CheckForChangesInBackground);
+        Assert.AreEqual(15, service.Current.ChangesPollIntervalSeconds);
+
+        service.SetCheckForChangesInBackground(true);
+        service = CreateService(store);
+        Assert.IsTrue(service.Current.CheckForChangesInBackground);
+        Assert.AreEqual(15, service.Current.ChangesPollIntervalSeconds);
+    }
+
+    [TestMethod]
+    public void RepositoryOpening_DefaultsPreserveManualFetch()
     {
         SettingsService service = CreateService(new MemoryLocalSettingsStore());
-        Assert.AreEqual("origin", service.Current.DefaultRemoteName);
         Assert.IsFalse(service.Current.FetchOnRepositoryOpen);
+        Assert.IsFalse(service.Current.PullOnRepositoryOpen);
         Assert.AreEqual(8, service.Current.RecentRepositoriesCount);
         Assert.IsFalse(service.Current.OpenLastRepositoryOnStartup);
     }
@@ -94,37 +142,98 @@ public sealed class SettingsServiceTests
     {
         MemoryLocalSettingsStore store = new();
         SettingsService service = CreateService(store);
-        service.SetDefaultRemoteName(" upstream ");
         service.SetFetchOnRepositoryOpen(true);
+        service.SetPullOnRepositoryOpen(true);
         service.SetRecentRepositoriesCount(12);
         service.SetOpenLastRepositoryOnStartup(true);
 
         SettingsService reloaded = CreateService(store);
-        Assert.AreEqual("upstream", reloaded.Current.DefaultRemoteName);
         Assert.IsTrue(reloaded.Current.FetchOnRepositoryOpen);
+        Assert.IsTrue(reloaded.Current.PullOnRepositoryOpen);
         Assert.AreEqual(12, reloaded.Current.RecentRepositoriesCount);
         Assert.IsTrue(reloaded.Current.OpenLastRepositoryOnStartup);
 
-        reloaded.SetDefaultRemoteName("  ");
         reloaded.SetFetchOnRepositoryOpen(false);
         SettingsService reset = CreateService(store);
-        Assert.AreEqual("origin", reset.Current.DefaultRemoteName);
         Assert.IsFalse(reset.Current.FetchOnRepositoryOpen);
+        Assert.IsTrue(reset.Current.PullOnRepositoryOpen);
+    }
+
+    [TestMethod]
+    public void ClosingPush_DefaultsToOffAndKeepsScopeWhenDisabled()
+    {
+        MemoryLocalSettingsStore store = new();
+        SettingsService service = CreateService(store);
+        Assert.IsFalse(service.Current.PushOnApplicationClose);
+        Assert.IsFalse(service.Current.PushAllOnApplicationClose);
+
+        service.SetPushOnApplicationClose(true);
+        service.SetPushAllOnApplicationClose(true);
+        SettingsService reloaded = CreateService(store);
+        Assert.IsTrue(reloaded.Current.PushOnApplicationClose);
+        Assert.IsTrue(reloaded.Current.PushAllOnApplicationClose);
+
+        reloaded.SetPushOnApplicationClose(false);
+        AppSettings disabled = CreateService(store).Current;
+        Assert.IsFalse(disabled.PushOnApplicationClose);
+        Assert.IsTrue(disabled.PushAllOnApplicationClose);
     }
 
     [TestMethod]
     public void RepositoryOpening_InvalidStoredValuesUseDefaults()
     {
         MemoryLocalSettingsStore store = new();
-        store.SetString("DefaultRemoteName", " ");
         store.SetString("FetchOnRepositoryOpen", "invalid");
+        store.SetString("PullOnRepositoryOpen", "invalid");
         store.SetString("RecentRepositoriesCount", "invalid");
         store.SetString("OpenLastRepositoryOnStartup", "invalid");
         SettingsService service = CreateService(store);
-        Assert.AreEqual("origin", service.Current.DefaultRemoteName);
         Assert.IsFalse(service.Current.FetchOnRepositoryOpen);
+        Assert.IsFalse(service.Current.PullOnRepositoryOpen);
         Assert.AreEqual(8, service.Current.RecentRepositoriesCount);
         Assert.IsFalse(service.Current.OpenLastRepositoryOnStartup);
+    }
+
+    [TestMethod]
+    public void DefaultRemote_PersistsPerRepositoryAndSharesPreferenceAcrossWorktrees()
+    {
+        MemoryLocalSettingsStore store = new();
+        store.SetString("DefaultRemoteName", "legacy");
+        RepositoryInfo first = new(@"D:\repos\first", "first", "main", @"D:\repos\first\.git");
+        RepositoryInfo second = new(@"D:\repos\second", "second", "main");
+        RepositoryInfo worktree = new(@"D:\repos\worktree", "worktree", "feature", "d:/REPOS/first/.git/");
+        SettingsService service = CreateService(store);
+        Assert.IsNull(service.GetDefaultRemoteName(first));
+        service.SetDefaultRemoteName(first, "upstream");
+        service.SetDefaultRemoteName(second, "backup");
+
+        SettingsService reloaded = CreateService(store);
+        Assert.AreEqual("upstream", reloaded.GetDefaultRemoteName(worktree));
+        Assert.AreEqual("backup", reloaded.GetDefaultRemoteName(second));
+        reloaded.SetDefaultRemoteName(worktree, null);
+
+        Assert.IsNull(CreateService(store).GetDefaultRemoteName(first));
+        Assert.AreEqual("backup", CreateService(store).GetDefaultRemoteName(second));
+    }
+
+    [TestMethod]
+    public void DefaultRemote_IsolatesSshProfilesAndKeepsUnsavedConnectionsSessionOnly()
+    {
+        MemoryLocalSettingsStore store = new();
+        RepositoryInfo repository = new("/repos/project", "project", "main");
+        SettingsService first = CreateForProfile("first");
+        SettingsService second = CreateForProfile("second");
+        SettingsService temporary = CreateForProfile(null);
+        first.SetDefaultRemoteName(repository, "upstream");
+        temporary.SetDefaultRemoteName(repository, "scratch");
+
+        Assert.AreEqual("upstream", CreateForProfile("first").GetDefaultRemoteName(repository));
+        Assert.IsNull(second.GetDefaultRemoteName(repository));
+        Assert.AreEqual("scratch", temporary.GetDefaultRemoteName(repository));
+        Assert.IsNull(CreateForProfile(null).GetDefaultRemoteName(repository));
+
+        SettingsService CreateForProfile(string? profile) =>
+            new(store, new TestExecutionContextService(new InMemoryRepositoryFileSystem(), connectionProfileId: profile));
     }
 
     [TestMethod]
@@ -180,7 +289,8 @@ public sealed class SettingsServiceTests
 
     private static SettingsService CreateService(ILocalSettingsStore store)
     {
-        return new SettingsService(store);
+        return new SettingsService(store, new TestExecutionContextService(
+            new InMemoryRepositoryFileSystem(), RepositoryPathStyle.Windows, isLocal: true));
     }
 
     private sealed class MemoryLocalSettingsStore : ILocalSettingsStore

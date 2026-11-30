@@ -77,7 +77,7 @@ public sealed class GitSynchronizationPerformanceTests
     {
         GitRemoteService service = new(new GitTagService(runner), new GitConfigService(runner), runner);
         return service.GetLocalConfiguredSynchronizationSnapshotAsync(
-            new RepositoryInfo("C:/repo", "repo", "main"), new GitRemote("origin", ".", "."), [], token);
+            new RepositoryInfo("C:/repo", "repo", "main"), new GitRemote("origin", ".", "."), cancellationToken: token);
     }
 
     private sealed record BranchData(string Name, string LocalHash, string? RemoteHash);

@@ -181,7 +181,7 @@ public sealed partial class HistoryViewModel
             return;
         }
         string initial = draft.Message(target.Hash) + "\n\n" + draft.Message(hash!);
-        CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(initial, []));
+        CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(initial, [], draft.GenerationCommits(target.Hash).Concat(draft.GenerationCommits(hash)).ToArray(), MessageEditorOperation.Combine));
         if (answer is null || string.IsNullOrWhiteSpace(answer.Message) || !ReferenceEquals(draft, _historyDraft)
             || draft.Revision != revision || !CanChangeDraft() || draft.MergeTarget(hash!, parent)?.Hash != target.Hash) { return; }
         draft.Merge(hash!, answer.Message.Trim(), parent);
@@ -200,7 +200,7 @@ public sealed partial class HistoryViewModel
         string? hash = SelectedCommit?.Hash;
         if (draft is null || hash is null || !CanChangeDraftCommit()) { return; }
         int revision = draft.Revision;
-        CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(draft.Message(hash), []));
+        CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(draft.Message(hash), [], draft.GenerationCommits(hash)));
         if (answer is null || string.IsNullOrWhiteSpace(answer.Message) || !ReferenceEquals(draft, _historyDraft) || draft.Revision != revision || !CanChangeDraft() || !draft.IsActive(hash)) { return; }
         draft.SetMessage(hash, answer.Message.Trim());
         RenderHistoryDraft(hash);

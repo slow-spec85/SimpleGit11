@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System;
+using System.Linq;
 
 namespace SimpleGit11.Models;
 
@@ -19,4 +21,7 @@ public sealed class GitStatusSnapshot
     public IReadOnlyList<GitChangedFile> UnstagedChanges { get; }
 
     public IReadOnlyList<GitChangedFile> ConflictedChanges { get; }
+
+    public int ChangedFileCount => StagedChanges.Concat(UnstagedChanges).Concat(ConflictedChanges)
+        .Select(change => change.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 }

@@ -26,13 +26,30 @@ public sealed class GitIgnoreService : IGitIgnoreService
             throw new ArgumentException("Only untracked files can be added to .gitignore.", nameof(changedFile));
         }
 
+        await AddPatternAsync(repository, changedFile.Path, directoryOnly: false);
+    }
+
+    public async Task AddDirectoryAsync(RepositoryInfo repository, string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentException.ThrowIfNullOrEmpty(relativePath);
+        if (relativePath.Contains('\r') || relativePath.Contains('\n'))
+        {
+            throw new ArgumentException("The ignored directory path cannot contain line breaks.", nameof(relativePath));
+        }
+
+        await AddPatternAsync(repository, relativePath, directoryOnly: true);
+    }
+
+    private async Task AddPatternAsync(RepositoryInfo repository, string relativePath, bool directoryOnly)
+    {
         if (_executionContextService is null)
         {
-            ValidateRepositoryRelativePath(repository.Path, changedFile.Path);
+            ValidateRepositoryRelativePath(repository.Path, relativePath);
         }
         else
         {
-            ValidateContextualRepositoryRelativePath(repository.Path, changedFile.Path);
+            ValidateContextualRepositoryRelativePath(repository.Path, relativePath);
         }
 
         string gitIgnorePath = _executionContextService?.Current.Runtime.Paths.Combine(
@@ -57,7 +74,8 @@ public sealed class GitIgnoreService : IGitIgnoreService
             && !existingContent.EndsWith('\n')
                 ? Environment.NewLine
                 : "";
-        string pattern = CreateRootedLiteralPattern(changedFile.Path);
+        string pattern = CreateRootedLiteralPattern(relativePath);
+        if (directoryOnly && !pattern.EndsWith('/')) { pattern += "/"; }
 
         string updatedContent = $"{existingContent}{separator}{pattern}{Environment.NewLine}";
         if (_executionContextService is null)

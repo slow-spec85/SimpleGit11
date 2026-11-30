@@ -13,16 +13,70 @@ namespace SimpleGit11.Tests.ViewModels;
 public sealed class RepositoryOpeningTests
 {
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CreateBranchAndTagCommands_AreAvailableFromEitherReferenceList(bool showTags)
+    {
+        StrongReferenceMessenger messenger = new();
+        MainWindowViewModel window = CreateWindow(new AppSettings(), messenger);
+        RepositoryInfo repository = new("C:/repo", "repo", "main");
+        GitCommit commit = new("hash", "hash", "author", "", null, "title", "");
+        List<string> openedDialogs = [];
+        IGitService git = Stub.Create<IGitService>((method, args) => method switch
+        {
+            "ExecuteAsync" => ((Func<Task>)args![0]!)(),
+            "GetHistoryAsync" => Task.FromResult<IReadOnlyList<GitCommit>>([commit]),
+            _ => throw new NotSupportedException(method)
+        });
+        IDialogService dialogs = Stub.Create<IDialogService>((method, args) =>
+        {
+            openedDialogs.Add(method);
+            if (method == "ShowCreateBranchDialogAsync")
+            {
+                Assert.AreSame(repository, args![0]);
+                return Task.FromResult<BranchCreationRequest?>(null);
+            }
+
+            Assert.AreSame(commit, ((IReadOnlyList<GitCommit>)args![0]!).Single());
+            return Task.FromResult<TagCreationRequest?>(null);
+        });
+        BranchesViewModel branches = new(window, null!, git,
+            Stub.Create<ILocalizationService>((_, args) => args![0]),
+            Stub.Create<IClipboardService>(), dialogs, messenger,
+            Stub.Create<IAsyncCommandExecutor>((_, args) => ((Func<Task>)args![0]!)()),
+            Stub.Create<IExecutionContextService>());
+        window.NavigationRequested += (_, _) => Assert.Fail("Creation must stay on the current page.");
+
+        Assert.IsFalse(branches.CreateBranchCommand.CanExecute(null));
+        Assert.IsFalse(branches.CreateTagCommand.CanExecute(null));
+        window.SetCurrentRepository(repository, []);
+        ReferenceListKind kind = showTags ? ReferenceListKind.Tags : ReferenceListKind.Branches;
+        branches.ReferenceKind = kind;
+
+        Assert.IsTrue(branches.CreateBranchCommand.CanExecute(null));
+        Assert.IsTrue(branches.CreateTagCommand.CanExecute(null));
+        await branches.CreateBranchCommand.ExecuteAsync(null);
+        await branches.CreateTagCommand.ExecuteAsync(null);
+        CollectionAssert.AreEqual(new[] { "ShowCreateBranchDialogAsync", "ShowCreateTagDialogAsync" }, openedDialogs);
+        Assert.AreEqual(kind, branches.ReferenceKind);
+    }
+
+    [TestMethod]
     public async Task RemoteSelection_UsesPreferenceAndPreservesExplicitSelectionUntilReopening()
     {
-        AppSettings settings = new() { DefaultRemoteName = "upstream" };
-        MainWindowViewModel window = CreateWindow(settings);
         RepositoryInfo repository = new("C:/repo", "repo", "main");
+        RepositoryInfo second = new("C:/second", "second", "main");
+        MainWindowViewModel window = CreateWindow(new AppSettings(),
+            getDefaultRemote: item => item.Path == repository.Path ? "upstream" : "origin");
         window.SetCurrentRepository(repository, []);
         await window.RefreshRemotesAsync();
         Assert.AreEqual("upstream", window.SelectedRemoteName);
 
         window.SelectRemote("origin");
+        await window.RefreshRemotesAsync();
+        Assert.AreEqual("origin", window.SelectedRemoteName);
+
+        window.SetCurrentRepository(second, []);
         await window.RefreshRemotesAsync();
         Assert.AreEqual("origin", window.SelectedRemoteName);
 
@@ -32,9 +86,12 @@ public sealed class RepositoryOpeningTests
     }
 
     [TestMethod]
-    public void RemoteSelection_MissingPreferenceFallsBackToOriginThenFirstThenNone()
+    [DataRow(null)]
+    [DataRow("missing")]
+    public void RemoteSelection_MissingPreferenceFallsBackToOriginThenFirstThenNone(string? preference)
     {
-        MainWindowViewModel window = CreateWindow(new AppSettings { DefaultRemoteName = "missing" });
+        MainWindowViewModel window = CreateWindow(new AppSettings(), getDefaultRemote: _ => preference);
+        window.SetCurrentRepository(new RepositoryInfo("C:/repo", "repo", "main"), []);
         GitRemote backup = new("backup", ".", ".");
         GitRemote origin = new("origin", ".", ".");
         Assert.AreSame(origin, window.ResolveSelectedRemote([backup, origin], null));
@@ -43,40 +100,44 @@ public sealed class RepositoryOpeningTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Opening_NavigatesAndRequestsExactlyOneFetchOnlyWhenEnabled(bool enabled)
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void Opening_RequestsBackgroundSynchronizationWithoutNavigatingWhenEnabled(bool enabled, bool pull)
     {
-        MainWindowViewModel window = CreateWindow(new AppSettings { FetchOnRepositoryOpen = enabled });
-        RepositoryInfo repository = new("C:/repo", "repo", "main");
-        int navigationCount = 0;
-        window.NavigationRequested += (_, args) =>
+        MainWindowViewModel window = CreateWindow(new AppSettings
         {
-            Assert.AreEqual(AppNavigationTarget.Synchronization, args.Target);
-            navigationCount++;
+            FetchOnRepositoryOpen = enabled,
+            PullOnRepositoryOpen = pull
+        });
+        RepositoryInfo repository = new("C:/repo", "repo", "main");
+        int requests = 0;
+        window.NavigationRequested += (_, _) => Assert.Fail("Opening must not request navigation.");
+        window.OpeningSynchronizationRequested += (_, args) =>
+        {
+            Assert.AreSame(repository, args.Repository);
+            Assert.AreEqual(pull, args.Pull);
+            requests++;
         };
         window.SetCurrentRepository(repository, []);
-        Assert.IsFalse(window.TryConsumeOpeningFetch());
+        Assert.AreEqual(0, requests);
         window.CompleteRepositoryOpen(repository);
-        Assert.AreEqual(enabled ? 1 : 0, navigationCount);
-        Assert.AreEqual(enabled, window.TryConsumeOpeningFetch());
-        Assert.IsFalse(window.TryConsumeOpeningFetch());
+        Assert.AreEqual(enabled ? 1 : 0, requests);
     }
 
     [TestMethod]
-    public void Opening_ChangingOrClosingRepositoryDiscardsPendingFetchAndIgnoresStaleCompletion()
+    public void Opening_ChangingOrClosingRepositoryIgnoresStaleCompletion()
     {
         MainWindowViewModel window = CreateWindow(new AppSettings { FetchOnRepositoryOpen = true });
         RepositoryInfo first = new("C:/first", "first", "main");
         RepositoryInfo second = new("C:/second", "second", "main");
+        window.OpeningSynchronizationRequested += (_, _) => Assert.Fail("The request is stale.");
         window.SetCurrentRepository(first, []);
-        window.CompleteRepositoryOpen(first);
         window.SetCurrentRepository(second, []);
         window.CompleteRepositoryOpen(first);
-        Assert.IsFalse(window.TryConsumeOpeningFetch());
-        window.CompleteRepositoryOpen(second);
         window.CloseCurrentRepository();
-        Assert.IsFalse(window.TryConsumeOpeningFetch());
+        window.CompleteRepositoryOpen(second);
     }
 
     [TestMethod]
@@ -151,7 +212,8 @@ public sealed class RepositoryOpeningTests
 
     private static MainWindowViewModel CreateWindow(
         AppSettings settings,
-        IMessenger? messenger = null)
+        IMessenger? messenger = null,
+        Func<RepositoryInfo, string?>? getDefaultRemote = null)
     {
         messenger ??= new StrongReferenceMessenger();
         return new MainWindowViewModel(
@@ -163,6 +225,7 @@ public sealed class RepositoryOpeningTests
             Stub.Create<IClipboardService>(),
             new TestProductInfoService(),
             messenger,
-            Stub.Create<ISettingsService>((_, _) => settings));
+            Stub.Create<ISettingsService>((method, args) => method == "GetDefaultRemoteName"
+                ? getDefaultRemote?.Invoke((RepositoryInfo)args![0]!) : settings));
     }
 }

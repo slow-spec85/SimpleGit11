@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging.Messages;
 using SimpleGit11.Extensions;
 using SimpleGit11.Messages;
 using Microsoft.UI.Xaml;
@@ -20,7 +21,8 @@ namespace SimpleGit11.ViewModels;
 public sealed partial class MainWindowViewModel : ViewModelBase,
     IRecipient<AppNotificationMessage>,
     IRecipient<ClearAppNotificationMessage>,
-    IRecipient<AppOperationMessage>
+    IRecipient<AppOperationMessage>,
+    IRecipient<PropertyChangedMessage<bool>>
 {
     private readonly IRecentRepositoriesService _recentRepositoriesService;
     private readonly ILocalizationService _localizationService;
@@ -29,7 +31,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     private readonly IProductInfoService _productInfoService;
     private readonly ISettingsService _settingsService;
     private readonly IMessenger _messenger;
-    private RepositoryInfo? _pendingOpeningFetch;
     private readonly Dictionary<object, ActiveOperation> _activeOperations = new(ReferenceEqualityComparer.Instance);
     private object? _notificationSource;
     private string? _pendingChangesNotice;
@@ -72,7 +73,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
     public string AppName => _productInfoService.ProductName;
 
+    public bool ShowNavigationQuickActions => _settingsService.Current.ShowNavigationQuickActions;
+
+    public void Receive(PropertyChangedMessage<bool> message)
+    {
+        if (message.PropertyName == nameof(AppSettings.ShowNavigationQuickActions))
+        {
+            OnPropertyChanged(nameof(ShowNavigationQuickActions));
+        }
+    }
+
     public event EventHandler<NavigationRequestedEventArgs>? NavigationRequested;
+    public event EventHandler<(RepositoryInfo Repository, bool Pull)>? OpeningSynchronizationRequested;
 
     [ObservableProperty]
     public partial bool IsNotificationOpen { get; set; }
@@ -179,7 +191,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
     public void SetCurrentRepository(RepositoryInfo repository, IReadOnlyList<RepositoryInfo> recentRepositories)
     {
-        _pendingOpeningFetch = null;
         SelectedRemoteName = _localizationService.GetString("NoRemote");
         Remotes = [];
 
@@ -195,7 +206,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
     public void CloseCurrentRepository()
     {
-        _pendingOpeningFetch = null;
         CurrentRepository = null;
         SelectedRemoteName = _localizationService.GetString("NoRemote");
         Remotes = [];
@@ -242,7 +252,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         try
         {
             IReadOnlyList<GitRemote> remotes = await _gitService.GetRemotesAsync(repository);
-            if (!string.Equals(CurrentRepository?.Path, repository.Path, StringComparison.OrdinalIgnoreCase))
+            if (CurrentRepository != repository)
             {
                 return;
             }
@@ -253,7 +263,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         }
         catch
         {
-            if (string.Equals(CurrentRepository?.Path, repository.Path, StringComparison.OrdinalIgnoreCase))
+            if (CurrentRepository == repository)
             {
                 Remotes = [];
                 SelectRemote(null);
@@ -270,8 +280,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
     public GitRemote? ResolveSelectedRemote(IReadOnlyList<GitRemote> remotes, string? selectedName)
     {
-        return remotes.FirstOrDefault(remote => remote.Name == selectedName)
-            ?? remotes.FirstOrDefault(remote => remote.Name == _settingsService.Current.DefaultRemoteName)
+        GitRemote? selected = remotes.FirstOrDefault(remote => remote.Name == selectedName);
+        if (selected is not null || remotes.Count == 0)
+        {
+            return selected;
+        }
+
+        string? preferredName = CurrentRepository is { } repository
+            ? _settingsService.GetDefaultRemoteName(repository)
+            : null;
+        return remotes.FirstOrDefault(remote => remote.Name == preferredName)
             ?? remotes.FirstOrDefault(remote => remote.Name == "origin")
             ?? remotes.FirstOrDefault();
     }
@@ -283,16 +301,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
             return;
         }
 
-        _pendingOpeningFetch = repository;
-        RequestNavigation(AppNavigationTarget.Synchronization);
-    }
-
-    public bool TryConsumeOpeningFetch()
-    {
-        bool shouldFetch = _pendingOpeningFetch is not null
-            && _pendingOpeningFetch.Path == CurrentRepository?.Path;
-        _pendingOpeningFetch = null;
-        return shouldFetch;
+        OpeningSynchronizationRequested?.Invoke(this, (repository, _settingsService.Current.PullOnRepositoryOpen));
     }
 
     public async Task<bool> TryShowConflictWarningAsync(

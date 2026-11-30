@@ -141,6 +141,68 @@ public sealed class GitPullSettingsTests
         Assert.IsEmpty(runner.Calls);
     }
 
+    [TestMethod]
+    public async Task FileMode_IsIndependentAcrossScopesAndCanBeRemoved()
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        using TemporaryDirectory configurationDirectory = new();
+        IsolatedConfigRunner runner = new(configurationDirectory.CreateFile("global.gitconfig"));
+        GitConfigService service = new(runner);
+
+        await service.SetFileModeAsync(ConfigScope.Local, repository.Repository, null);
+        Assert.AreEqual("", await service.GetFileModeAsync(ConfigScope.Global, null));
+        Assert.AreEqual("", await service.GetFileModeAsync(ConfigScope.Local, repository.Repository));
+        await service.SetFileModeAsync(ConfigScope.Global, null, "true");
+        await service.SetFileModeAsync(ConfigScope.Local, repository.Repository, "false");
+        Assert.AreEqual("true", await service.GetFileModeAsync(ConfigScope.Global, null));
+        Assert.AreEqual("false", await service.GetFileModeAsync(ConfigScope.Local, repository.Repository));
+        await service.SetFileModeAsync(ConfigScope.Local, repository.Repository, null);
+        await service.SetFileModeAsync(ConfigScope.Local, repository.Repository, null);
+        Assert.AreEqual("", await service.GetFileModeAsync(ConfigScope.Local, repository.Repository));
+        GitCommandResult inherited = await runner.RunAsync(repository.Repository.Path, ["config", "--bool", "--get", "core.filemode"]);
+        Assert.AreEqual("true", inherited.StandardOutput.Trim());
+        await service.SetFileModeAsync(ConfigScope.Global, null, null);
+        await service.SetFileModeAsync(ConfigScope.Global, null, null);
+        Assert.AreEqual("", await service.GetFileModeAsync(ConfigScope.Global, null));
+    }
+
+    [TestMethod]
+    [DataRow("yes", "true")]
+    [DataRow("off", "false")]
+    [DataRow("1", "true")]
+    [DataRow("", "false")]
+    public async Task FileMode_NormalizesGitBooleanValues(string value, string expected)
+    {
+        await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
+        await repository.RunGitAsync("config", "--local", "core.filemode", value);
+        Assert.AreEqual(expected, await new GitConfigService().GetFileModeAsync(ConfigScope.Local, repository.Repository));
+    }
+
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(128)]
+    public async Task FileMode_ReadAndWriteFailuresAreSurfaced(int exitCode)
+    {
+        RecordingRunner runner = new() { Result = new GitCommandResult(exitCode, "", "config failed") };
+        GitConfigService service = new(runner);
+        await Assert.ThrowsAsync<GitCommandException>(() => service.GetFileModeAsync(ConfigScope.Global, null));
+        await Assert.ThrowsAsync<GitCommandException>(() => service.SetFileModeAsync(ConfigScope.Global, null, "true"));
+        await Assert.ThrowsAsync<GitCommandException>(() => service.SetFileModeAsync(ConfigScope.Global, null, null));
+        Assert.IsTrue(runner.Calls.All(call => call.Options!.UseDefaultWorkingDirectory));
+    }
+
+    [TestMethod]
+    public async Task FileMode_RejectsInvalidInputBeforeRunningGit()
+    {
+        RecordingRunner runner = new();
+        GitConfigService service = new(runner);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetFileModeAsync(ConfigScope.Global, null, "invalid"));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.GetFileModeAsync(ConfigScope.Local, null));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetFileModeAsync(ConfigScope.None, null));
+        Assert.IsEmpty(runner.Calls);
+    }
+
     private sealed class IsolatedConfigRunner(string globalConfigPath) : IGitCommandRunner
     {
         public Task<GitCommandResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments,

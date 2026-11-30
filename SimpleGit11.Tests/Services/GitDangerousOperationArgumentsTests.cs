@@ -71,6 +71,7 @@ public sealed class GitChangeRecoveryArgumentsTests
     [DataRow("soft", "--soft")]
     [DataRow("mixed", "--mixed")]
     [DataRow("hard", "--hard")]
+    [DataRow("keep", "--keep")]
     public void CreateResetArguments_SupportedMode_MapsToExpectedSwitch(
         string mode,
         string expectedSwitch)

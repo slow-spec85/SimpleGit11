@@ -11,6 +11,9 @@ namespace SimpleGit11.Tests.Services;
 [TestClass]
 public sealed class ExecutionRepositoryDiscoveryServiceTests
 {
+    private const string DiscoveryCommand = "rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir";
+    private const string LegacyDiscoveryCommand = "rev-parse --show-toplevel --show-prefix --git-dir --git-common-dir";
+
     [TestMethod]
     [DataRow("D:/repos/main", "D:/repos/main/.git", "D:\\repos\\main\\.git", true)]
     [DataRow("D:/repos/feature", "D:/repos/main/.git/worktrees/feature", "D:/repos/main/.git", false)]
@@ -19,9 +22,7 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
     {
         ScriptedGitCommandRunner runner = new(new Dictionary<string, GitCommandResult>
         {
-            ["rev-parse --show-toplevel"] = Success(root + "\n"),
-            ["rev-parse --path-format=absolute --git-dir"] = Success(gitDirectory + "\n"),
-            ["rev-parse --path-format=absolute --git-common-dir"] = Success(commonDirectory + "\n"),
+            [DiscoveryCommand] = Success($"{root}\n{gitDirectory}\n{commonDirectory}\n"),
             ["symbolic-ref --quiet --short HEAD"] = Success("main\n")
         });
         ExecutionRepositoryDiscoveryService service = new(
@@ -31,7 +32,7 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
 
         Assert.IsNotNull(repository);
         Assert.AreEqual(2, runner.Commands.Count);
-        Assert.AreEqual("rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir", runner.Commands[0]);
+        Assert.AreEqual(DiscoveryCommand, runner.Commands[0]);
         Assert.AreEqual(root.Replace('/', '\\'), repository.Path);
         Assert.AreEqual(@"D:\repos\main\.git", repository.CommonGitDirectory);
         Assert.AreEqual(@"D:\repos\main", repository.MainWorktreePath);
@@ -43,9 +44,7 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
     {
         ScriptedGitCommandRunner runner = new(new Dictionary<string, GitCommandResult>
         {
-            ["rev-parse --show-toplevel"] = Success("/srv/repo\n"),
-            ["rev-parse --path-format=absolute --git-dir"] = Success("/srv/repo/.git\n"),
-            ["rev-parse --path-format=absolute --git-common-dir"] = Success("/srv/repo/.git\n"),
+            [DiscoveryCommand] = Success("/srv/repo\n/srv/repo/.git\n/srv/repo/.git\n"),
             ["symbolic-ref --quiet --short HEAD"] = Success("main\n")
         });
         TestExecutionContextService context = new(new TestRepositoryPathService(RepositoryPathStyle.Posix));
@@ -62,11 +61,38 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
     }
 
     [TestMethod]
+    [DataRow("/srv/repo", "/srv/repo", "", ".git", ".git", "/srv/repo", true)]
+    [DataRow("relative/repo/src", "/srv/repo", "src/", "/srv/repo/.git", "../.git", "/srv/repo", true)]
+    [DataRow("/srv/feature/src", "/srv/feature", "src/", "/srv/repo/.git/worktrees/feature", "/srv/repo/.git", "/srv/repo", false)]
+    public async Task TryOpenRepositoryAsync_LegacyGit_ResolvesRepositoryIdentity(
+        string path, string root, string prefix, string gitDirectory, string commonDirectory,
+        string mainWorktree, bool isMainWorktree)
+    {
+        ScriptedGitCommandRunner runner = new(new Dictionary<string, GitCommandResult>
+        {
+            [DiscoveryCommand] = Success($"--path-format=absolute\n{root}\n{gitDirectory}\n{commonDirectory}\n"),
+            [LegacyDiscoveryCommand] = Success($"{root}\n{prefix}\n{gitDirectory}\n{commonDirectory}\n"),
+            ["symbolic-ref --quiet --short HEAD"] = Success("main\n")
+        });
+        TestExecutionContextService context = new(new TestRepositoryPathService(RepositoryPathStyle.Posix));
+        ExecutionRepositoryDiscoveryService service = new(runner, context);
+
+        RepositoryInfo? repository = await service.TryOpenRepositoryAsync(path);
+
+        Assert.IsNotNull(repository);
+        Assert.AreEqual(root, repository.Path);
+        Assert.AreEqual($"{mainWorktree}/.git", repository.CommonGitDirectory);
+        Assert.AreEqual(mainWorktree, repository.MainWorktreePath);
+        Assert.AreEqual(isMainWorktree, repository.IsMainWorktree);
+        Assert.AreEqual("main", repository.CurrentBranch);
+    }
+
+    [TestMethod]
     public async Task TryOpenRepositoryAsync_NotARepository_ReturnsNull()
     {
         ScriptedGitCommandRunner runner = new(new Dictionary<string, GitCommandResult>
         {
-            ["rev-parse --show-toplevel"] = new GitCommandResult(128, "", "not a repository")
+            [DiscoveryCommand] = new GitCommandResult(128, "", "not a repository")
         });
         TestExecutionContextService context = new(new TestRepositoryPathService(RepositoryPathStyle.Posix));
         ExecutionRepositoryDiscoveryService service = new(runner, context);
@@ -85,7 +111,7 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
     {
         ScriptedGitCommandRunner runner = new(new Dictionary<string, GitCommandResult>
         {
-            ["rev-parse --show-toplevel"] = new GitCommandResult(exitCode, "", standardError)
+            [DiscoveryCommand] = new GitCommandResult(exitCode, "", standardError)
         });
         TestExecutionContextService context = new(new TestRepositoryPathService(RepositoryPathStyle.Posix));
         ExecutionRepositoryDiscoveryService service = new(runner, context);
@@ -114,16 +140,9 @@ public sealed class ExecutionRepositoryDiscoveryServiceTests
             GitCommandOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            Commands.Add(string.Join(' ', arguments));
-            if (arguments.SequenceEqual(new[] { "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir" }))
-            {
-                GitCommandResult root = _results["rev-parse --show-toplevel"];
-                if (!root.IsSuccess) { return Task.FromResult(root); }
-                return Task.FromResult(new GitCommandResult(0, root.StandardOutput
-                    + _results["rev-parse --path-format=absolute --git-dir"].StandardOutput
-                    + _results["rev-parse --path-format=absolute --git-common-dir"].StandardOutput, ""));
-            }
-            return Task.FromResult(_results[string.Join(' ', arguments)]);
+            string command = string.Join(' ', arguments);
+            Commands.Add(command);
+            return Task.FromResult(_results[command]);
         }
     }
 

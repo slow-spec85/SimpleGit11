@@ -40,6 +40,8 @@ public sealed partial class HistoryEditSession
 
     public bool IsActive(string hash) => _editable.Contains(hash) && Find(hash) is Group group && !group.Deleted;
     public bool IsDeleted(string hash) => Find(hash)?.Deleted == true;
+    public IReadOnlyList<GitCommit> GenerationCommits(string hash) => Find(hash)?.Members.ToArray() ?? [];
+
     public string Message(string hash) => Find(hash)?.Message ?? _original.First(commit => commit.Hash == hash).Message;
     public GitCommit? Previous(string hash)
     {

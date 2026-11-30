@@ -66,6 +66,8 @@ public abstract partial class CommitBrowserViewModelBase : CommitDetailsViewMode
 
     public virtual bool IsCommitHistoryAvailable => true;
 
+    public virtual bool IsCommitDetailsAvailable => IsCommitHistoryAvailable;
+
     [ObservableProperty]
     public partial bool IsCommitListVisible { get; set; } = true;
 
@@ -79,7 +81,7 @@ public abstract partial class CommitBrowserViewModelBase : CommitDetailsViewMode
     [NotifyPropertyChangedFor(nameof(CommitDetailsBlockVisibility))]
     public partial bool IsCommitDetailsBlockVisible { get; set; }
 
-    public Visibility CommitDetailsBlockVisibility => IsCommitHistoryAvailable && IsCommitDetailsBlockVisible
+    public Visibility CommitDetailsBlockVisibility => IsCommitDetailsAvailable && IsCommitDetailsBlockVisible
         ? Visibility.Visible
         : Visibility.Collapsed;
 

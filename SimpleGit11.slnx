@@ -30,4 +30,10 @@
   <Project Path="SimpleGit11.Plugin.Ssh.Tests/SimpleGit11.Plugin.Ssh.Tests.csproj">
     <Platform Project="x64" />
   </Project>
+  <Project Path="SimpleGit11.Plugin.ChatGpt/SimpleGit11.Plugin.ChatGpt.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="SimpleGit11.Plugin.Ai/SimpleGit11.Plugin.Ai.csproj">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

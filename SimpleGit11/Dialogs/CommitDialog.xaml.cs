@@ -1,5 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System;
+using System.Collections.Generic;
+using SimpleGit11.Extensibility.Presentation;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using SimpleGit11.Models;
@@ -18,6 +21,14 @@ public sealed partial class CommitDialog : ContentDialog
     {
         ViewModel = viewModel;
         InitializeComponent();
+        CommitMessageTextBox.PlaceholderText = ViewModel.MessagePlaceholder;
+        List<IDisposable> extensions = [];
+        foreach (IMessageEditorContribution contribution in App.GetService<IEnumerable<IMessageEditorContribution>>())
+        {
+            extensions.Add(contribution.Attach(BeforeMessageExtensions, MessageHeaderActions, CommitMessageTextBox,
+                ViewModel.CreateEditorRequest, () => ViewModel.Message, value => ViewModel.Message = value));
+        }
+        Closed += (_, _) => extensions.ForEach(extension => extension.Dispose());
     }
 
     public CommitDialogViewModel ViewModel { get; }

@@ -19,6 +19,8 @@ public interface IGitConfigService
     Task<string> GetCredentialHelperAsync(ConfigScope level, RepositoryInfo? repository);
     Task<string> GetInitialBranchNameAsync(ConfigScope level, RepositoryInfo? repository);
     Task<string> GetPushDefaultRemoteAsync(ConfigScope level, RepositoryInfo? repository);
+    Task<string> GetFileModeAsync(ConfigScope level, RepositoryInfo? repository);
+    Task SetFileModeAsync(ConfigScope level, RepositoryInfo? repository, string? value);
     Task<GitPullSettings> GetPullSettingsAsync(ConfigScope level, RepositoryInfo? repository);
     Task SetPullRebaseAsync(ConfigScope level, RepositoryInfo? repository, string? value);
     Task SetPullFastForwardAsync(ConfigScope level, RepositoryInfo? repository, string? value);

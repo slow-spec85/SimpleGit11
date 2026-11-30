@@ -101,10 +101,18 @@ public sealed partial class CommitRangeViewModel : CommitBrowserViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCommitHistoryAvailable))]
+    [NotifyPropertyChangedFor(nameof(IsCommitDetailsAvailable))]
     [NotifyPropertyChangedFor(nameof(CommitDetailsBlockVisibility))]
     public partial bool IsRevisionDiffMode { get; private set; }
 
     public override bool IsCommitHistoryAvailable => !IsRevisionDiffMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCommitDetailsAvailable))]
+    [NotifyPropertyChangedFor(nameof(CommitDetailsBlockVisibility))]
+    public partial bool ShowCommitDetailsInDiff { get; private set; }
+
+    public override bool IsCommitDetailsAvailable => IsCommitHistoryAvailable || ShowCommitDetailsInDiff;
 
     partial void OnProgressMessageChanged(string value)
     {
@@ -266,7 +274,7 @@ public sealed partial class CommitRangeViewModel : CommitBrowserViewModelBase
             [
                 arguments.Commit ?? throw new InvalidDataException("CommitDiffNavigationArgs.Commit cannot be null")
             ],
-            false)));
+            false)), showCommitDetailsInDiff: arguments.ShowCommitDetails);
     }
 
     public void ShowInvalidNavigationError()
@@ -274,6 +282,7 @@ public sealed partial class CommitRangeViewModel : CommitBrowserViewModelBase
         Title = _localizationService.GetString("CommitRangePageTitle");
         Description = "";
         EmptyMessage = _localizationService.GetString("CommitRangeNavigationError");
+        ShowCommitDetailsInDiff = false;
         _loadCommitPageAsync = null;
         DiffSearch.ResetFilters();
         SetBranchHistoryRevision(null);
@@ -332,8 +341,10 @@ public sealed partial class CommitRangeViewModel : CommitBrowserViewModelBase
 
     private async Task LoadCommitsAsync(
         System.Func<RepositoryInfo, int, int, Task<GitCommitPage>> loadCommitPageAsync,
-        string? branchHistoryRevision = null)
+        string? branchHistoryRevision = null,
+        bool showCommitDetailsInDiff = false)
     {
+        ShowCommitDetailsInDiff = showCommitDetailsInDiff;
         _loadCommitPageAsync = loadCommitPageAsync;
         _nextCommitOffset = 0;
         ClearNotification();

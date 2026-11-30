@@ -47,6 +47,9 @@
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Name="CopyFolderNameMenuItem" x:Uid="CopyNameMenuFlyoutItem"
                     Command="{x:Bind CopyTextCommand, Mode=OneWay}" Icon="Copy" />
+                <MenuFlyoutItem x:Name="IgnoreFolderMenuItem" x:Uid="IgnoreChangeMenuFlyoutItem"
+                    AutomationProperties.AutomationId="IgnoreFolderMenuItem"
+                    Command="{x:Bind IgnoreFolderCommand, Mode=OneWay}" Icon="Cancel" Visibility="Collapsed" />
             </MenuFlyout>
         </primitives:FlyoutBase.AttachedFlyout>
         <ListView.ItemTemplate>
@@ -127,9 +130,10 @@
                             Background="{ThemeResource MetadataIndicatorBackgroundBrush}"
                             CornerRadius="3"
                             VerticalAlignment="Center"
-                            Visibility="{x:Bind IsStaged, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            Visibility="{x:Bind IsStagedIndicatorVisible, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
                             <TextBlock
-                                Text="{x:Bind StateLabel}"
+                                x:Uid="StagedChangeBadgeTextBlock"
+                                AutomationProperties.AutomationId="ChangedFileTreeStagedBadge"
                                 FontSize="10"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource SuccessfulOperationColor}"

@@ -19,23 +19,23 @@ public sealed class GitOperationQueueTests
         GitOperationQueue queue = new();
         GitStatusService status = new();
         GitChangeRecoveryService recovery = new();
-        List<Task<int>> updates = [];
+        List<Task<(int ChangedFileCount, bool HasConflicts)>> updates = [];
         queue.WorkingTreeMayHaveChanged += (_, _) =>
-            updates.Add(status.GetChangedFileCountAsync(repository.Repository, CancellationToken.None));
+            updates.Add(status.GetWorkingTreeSummaryAsync(repository.Repository, CancellationToken.None));
 
         await queue.EnqueueAsync(() => repository.CommitAllAsync(), mayChangeWorkingTree: true);
         Assert.HasCount(1, updates);
-        Assert.AreEqual(0, await updates[0]);
+        Assert.AreEqual((0, false), await updates[0]);
 
-        await queue.EnqueueAsync(() => recovery.ResetAsync(repository.Repository, initial, "soft"),
+        await queue.EnqueueAsync(() => recovery.ResetAsync(repository.Repository, initial.Hash, "soft"),
             mayChangeWorkingTree: true);
         Assert.HasCount(2, updates);
-        Assert.AreEqual(1, await updates[1]);
+        Assert.AreEqual((1, false), await updates[1]);
 
-        await queue.EnqueueAsync(() => recovery.ResetAsync(repository.Repository, initial, "hard"),
+        await queue.EnqueueAsync(() => recovery.ResetAsync(repository.Repository, initial.Hash, "hard"),
             mayChangeWorkingTree: true);
         Assert.HasCount(3, updates);
-        Assert.AreEqual(0, await updates[2]);
+        Assert.AreEqual((0, false), await updates[2]);
     }
 
     [TestMethod]

@@ -1,4 +1,5 @@
 using SimpleGit11.Models;
+using SimpleGit11.Services;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -12,11 +13,15 @@ public sealed partial class TagCreateDialogViewModel : ValidatableViewModelBase
 {
     private readonly DialogValidationMessages _validationMessages;
 
+    private readonly MainWindowViewModel? _mainWindow;
+
     public TagCreateDialogViewModel(
         IReadOnlyList<GitCommit> commits,
-        DialogValidationMessages validationMessages)
+        DialogValidationMessages validationMessages,
+        MainWindowViewModel? mainWindow = null)
     {
         _validationMessages = validationMessages;
+        _mainWindow = mainWindow;
         ErrorsChanged += OnErrorsChanged;
 
         foreach (GitCommit commit in commits)
@@ -28,7 +33,11 @@ public sealed partial class TagCreateDialogViewModel : ValidatableViewModelBase
         Message = "";
         SelectedCommit = Commits.FirstOrDefault();
         ValidateAllProperties();
+
     }
+
+    public MessageEditorRequest CreateEditorRequest() => new(_mainWindow?.CurrentRepository?.Path ?? "",
+        MessageEditorOperation.Tag, SelectedCommit is null ? [] : [SelectedCommit.Hash], TagName);
 
     public ObservableCollection<GitCommit> Commits { get; } = [];
 

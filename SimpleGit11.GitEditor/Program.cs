@@ -26,17 +26,34 @@ internal static class Program
             await File.WriteAllTextAsync(temporary, id + "\n" + args[0] + "\n" + content, new UTF8Encoding(false));
             File.Move(temporary, request, overwrite: true);
 
-            while (!File.Exists(response))
+            string? result = null;
+            int sharingRetries = 0;
+            while (result is null)
             {
                 if (host.HasExited)
                 {
                     return 1;
                 }
 
-                await Task.Delay(100);
+                if (File.Exists(response))
+                {
+                    try
+                    {
+                        result = await File.ReadAllTextAsync(response, Encoding.UTF8);
+                    }
+                    catch (IOException exception) when (
+                        (exception.HResult & 0xffff) is 32 or 33 && sharingRetries++ < 50)
+                    {
+                        // Publication is atomic, but another process can briefly lock the file.
+                    }
+                }
+
+                if (result is null)
+                {
+                    await Task.Delay(100);
+                }
             }
 
-            string result = await File.ReadAllTextAsync(response, Encoding.UTF8);
             if (!result.StartsWith("1\n", StringComparison.Ordinal))
             {
                 return 1;

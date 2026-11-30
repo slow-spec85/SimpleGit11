@@ -8,11 +8,16 @@ public sealed class SynchronizationSnapshot
     public SynchronizationSnapshot(
         GitRemote remote,
         IReadOnlyList<BranchSynchronizationItem> branches,
-        IReadOnlyList<TagSynchronizationItem> tags)
+        IReadOnlyList<TagSynchronizationItem> tags,
+        IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)>? remoteTagReferences = null)
     {
         Remote = remote;
         Branches = branches;
         Tags = tags;
+        RemoteTagReferences = remoteTagReferences ?? tags.Where(tag => tag.IsPublishedToRemote)
+            .ToDictionary(tag => tag.Name, tag => (tag.RemoteReferenceObjectHash, tag.RemoteObjectHash),
+                System.StringComparer.Ordinal);
+        IncomingTagCount = RemoteTagReferences.Count - tags.Count(tag => tag.IsPublishedToRemote);
         OutgoingBranches = branches.Where(branch => branch.CanPush).ToList();
         IncomingBranches = branches.Where(branch => branch.HasIncomingCommits).ToList();
         TagsToPush = tags.Where(tag => tag.NeedsPublishing).ToList();
@@ -25,6 +30,10 @@ public sealed class SynchronizationSnapshot
     public IReadOnlyList<BranchSynchronizationItem> Branches { get; }
 
     public IReadOnlyList<TagSynchronizationItem> Tags { get; }
+
+    public IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)> RemoteTagReferences { get; }
+
+    public int IncomingTagCount { get; }
 
     public IReadOnlyList<BranchSynchronizationItem> OutgoingBranches { get; }
 

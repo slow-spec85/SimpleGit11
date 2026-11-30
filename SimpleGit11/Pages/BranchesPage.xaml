@@ -35,6 +35,10 @@
         </Style>
         
         <x:Double x:Key="SettingsCardWrapThreshold">600</x:Double>
+        <MenuFlyout x:Key="BranchHistoryEntryFlyout" Opening="BranchHistoryEntryFlyout_Opening">
+            <MenuFlyoutItem x:Uid="RestoreBranchHistoryEntryMenuFlyoutItem" Icon="Undo" />
+            <MenuFlyoutItem x:Uid="CopyTextMenuFlyoutItem" Icon="Copy" />
+        </MenuFlyout>
     </Page.Resources>
 
     <Grid
@@ -267,7 +271,7 @@
                                             <Grid.ContextFlyout>
                                                 <MenuFlyout>
                                                     <MenuFlyoutItem x:Uid="CheckoutTagMenuFlyoutItem" Command="{Binding DataContext.CheckoutTagCommand, ElementName=TagsTreeView}" Icon="Forward" />
-                                                    <MenuFlyoutItem x:Uid="CopyNameMenuFlyoutItem" Command="{Binding DataContext.CopyTextCommand, ElementName=TagsTreeView}" CommandParameter="{x:Bind FullName}" Icon="Copy" />
+                                                    <MenuFlyoutItem x:Uid="CopyNameMenuFlyoutItem" Click="CopyTagNameMenuFlyoutItem_Click" CommandParameter="{x:Bind FullName}" Icon="Copy" />
                                                     <MenuFlyoutItem x:Uid="FetchTagMenuFlyoutItem" Command="{Binding DataContext.FetchTagCommand, ElementName=TagsTreeView}" Icon="Download" Visibility="{x:Bind Tag.IsRemote, FallbackValue=Collapsed, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneTime}" />
                                                     <MenuFlyoutSeparator />
                                                     <MenuFlyoutItem x:Uid="DeleteTagMenuFlyoutItem" Command="{Binding DataContext.DeleteTagCommand, ElementName=TagsTreeView}" Icon="Delete" />
@@ -645,17 +649,17 @@
                                             <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedBranchHistoryEntries, Mode=OneWay}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="models:BranchReflogDisplayItem">
-                                                        <Grid Margin="0,0,0,10" RowSpacing="2">
+                                                        <Grid Margin="0,0,0,10" RowSpacing="2" Background="Transparent" ContextFlyout="{StaticResource BranchHistoryEntryFlyout}">
                                                             <Grid.RowDefinitions>
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
                                                             </Grid.RowDefinitions>
-                                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Action, Mode=OneTime}"><TextBlock.ContextFlyout><MenuFlyout><MenuFlyoutItem x:Uid="CopyTextMenuFlyoutItem" Command="{Binding DataContext.CopyTextCommand, ElementName=BranchesListView}" CommandParameter="{x:Bind Action, Mode=OneTime}" Icon="Copy" /></MenuFlyout></TextBlock.ContextFlyout></TextBlock>
-                                                            <TextBlock Grid.Row="1" Text="{x:Bind Details, Mode=OneTime}" TextWrapping="WrapWholeWords"><TextBlock.ContextFlyout><MenuFlyout><MenuFlyoutItem x:Uid="CopyTextMenuFlyoutItem" Command="{Binding DataContext.CopyTextCommand, ElementName=BranchesListView}" CommandParameter="{x:Bind Details, Mode=OneTime}" Icon="Copy" /></MenuFlyout></TextBlock.ContextFlyout></TextBlock>
-                                                            <TextBlock Grid.Row="2" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" Text="{x:Bind Metadata, Mode=OneTime}" TextWrapping="WrapWholeWords"><TextBlock.ContextFlyout><MenuFlyout><MenuFlyoutItem x:Uid="CopyTextMenuFlyoutItem" Command="{Binding DataContext.CopyTextCommand, ElementName=BranchesListView}" CommandParameter="{x:Bind Metadata, Mode=OneTime}" Icon="Copy" /></MenuFlyout></TextBlock.ContextFlyout></TextBlock>
-                                                            <TextBlock Grid.Row="3" FontFamily="Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" Text="{x:Bind HashTransition, Mode=OneTime}"><TextBlock.ContextFlyout><MenuFlyout><MenuFlyoutItem x:Uid="CopyTextMenuFlyoutItem" Command="{Binding DataContext.CopyTextCommand, ElementName=BranchesListView}" CommandParameter="{x:Bind HashTransition, Mode=OneTime}" Icon="Copy" /></MenuFlyout></TextBlock.ContextFlyout></TextBlock>
+                                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Action, Mode=OneTime}" ContextFlyout="{StaticResource BranchHistoryEntryFlyout}" />
+                                                            <TextBlock Grid.Row="1" Text="{x:Bind Details, Mode=OneTime}" TextWrapping="WrapWholeWords" ContextFlyout="{StaticResource BranchHistoryEntryFlyout}" />
+                                                            <TextBlock Grid.Row="2" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" Text="{x:Bind Metadata, Mode=OneTime}" TextWrapping="WrapWholeWords" ContextFlyout="{StaticResource BranchHistoryEntryFlyout}" />
+                                                            <TextBlock Grid.Row="3" FontFamily="Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}" Text="{x:Bind HashTransition, Mode=OneTime}" ContextFlyout="{StaticResource BranchHistoryEntryFlyout}" />
                                                         </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>

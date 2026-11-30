@@ -76,13 +76,6 @@ public sealed class GitChangedFile
 
     public bool CanDiscard => State.HasValue && !IsConflicted && !IsSubmodule;
 
-    public string StateLabel => State switch
-    {
-        GitChangeState.Staged => "staged",
-        GitChangeState.Conflicted => "conflicted",
-        _ => ""
-    };
-
     public string Tooltip => $"{Status} - {Path}";
 
     public bool HasSameSnapshot(GitChangedFile other) =>

@@ -100,7 +100,7 @@
                 x:Name="CommitDetailsToggleButton"
                 x:Uid="CommitDetailsToggleButton"
                 AutomationProperties.AutomationId="HistoryCommitDetailsToggleButton"
-                Visibility="{x:Bind ViewModel.IsCommitHistoryAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Visibility="{x:Bind ViewModel.IsCommitDetailsAvailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                 IsChecked="{x:Bind ViewModel.IsCommitDetailsBlockVisible, Mode=TwoWay}"
                 Style="{StaticResource HistoryViewToggleButtonStyle}">
                 <AppBarToggleButton.Icon>

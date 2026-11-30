@@ -23,6 +23,7 @@
             Spacing="12">
             <TextBox
                 x:Uid="BranchCreateNameTextBox"
+                AutomationProperties.AutomationId="BranchCreateNameTextBox"
                 Text="{x:Bind ViewModel.BranchName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             <TextBlock
                 AutomationProperties.LiveSetting="Polite"

@@ -13,14 +13,24 @@ public interface ISettingsService
 
     void SetLanguage(AppLanguage language);
 
-    void SetDefaultRemoteName(string remoteName);
+    string? GetDefaultRemoteName(RepositoryInfo repository);
+
+    void SetDefaultRemoteName(RepositoryInfo repository, string? remoteName);
 
     void SetFetchOnRepositoryOpen(bool fetch);
 
+    void SetPullOnRepositoryOpen(bool pull);
+
+    void SetPushOnApplicationClose(bool push);
+
+    void SetPushAllOnApplicationClose(bool pushAll);
+
     void SetRefreshOnWindowActivation(bool enabled);
+    void SetCheckForChangesInBackground(bool enabled);
     void SetChangesPollIntervalSeconds(int seconds);
 
     void SetShowFileFolders(bool enabled);
+    void SetShowNavigationQuickActions(bool enabled);
 
     void SetRecentRepositoriesCount(int count);
 

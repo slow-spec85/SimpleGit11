@@ -132,6 +132,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         SetBranchOperationState(GitOperationState.None);
         ClearNotification();
         NotifyReferenceListChanged();
+        UpdateCommandStates();
     }
 
     private bool CanRunWhenIdle() => !IsGitOperationRunning;
@@ -191,6 +192,10 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
     [RelayCommand]
     private void OnToggleBranchHistory() => ToggleBranchHistory();
 
+    [RelayCommand(CanExecute = nameof(CanRestoreBranchHistoryEntry), FlowExceptionsToTaskScheduler = true)]
+    private Task OnRestoreBranchHistoryEntryAsync(BranchReflogDisplayItem? item) =>
+        _asyncCommandExecutor.ExecuteAsync(() => RestoreBranchHistoryEntryAsync(item));
+
     [RelayCommand(CanExecute = nameof(CanCheckoutSelectedBranch), FlowExceptionsToTaskScheduler = true)]
     private Task OnCheckoutBranchAsync() => _asyncCommandExecutor.ExecuteAsync(CheckoutBranchCoreAsync);
 
@@ -214,7 +219,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
     private Task OnCheckoutContextBranchAsync(GitBranch? branch) =>
         _asyncCommandExecutor.ExecuteAsync(() => CheckoutContextBranchAsync(branch));
 
-    [RelayCommand(CanExecute = nameof(CanCreateBranch), FlowExceptionsToTaskScheduler = true)]
+    [RelayCommand(CanExecute = nameof(CanCreateReference), FlowExceptionsToTaskScheduler = true)]
     private Task OnCreateBranchAsync() => _asyncCommandExecutor.ExecuteAsync(CreateBranchAsync);
 
     [RelayCommand(CanExecute = nameof(CanRenameSelectedBranch), FlowExceptionsToTaskScheduler = true)]
@@ -247,7 +252,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
     private Task OnDeleteContextBranchAsync(GitBranch? branch) =>
         _asyncCommandExecutor.ExecuteAsync(() => DeleteContextBranchAsync(branch));
 
-    [RelayCommand(CanExecute = nameof(CanCreateTag), FlowExceptionsToTaskScheduler = true)]
+    [RelayCommand(CanExecute = nameof(CanCreateReference), FlowExceptionsToTaskScheduler = true)]
     private Task OnCreateTagAsync() => _asyncCommandExecutor.ExecuteAsync(CreateTagAsync);
 
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedTag), FlowExceptionsToTaskScheduler = true)]
@@ -459,7 +464,6 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ReferenceListTitle))]
-    [NotifyCanExecuteChangedFor(nameof(CreateReferenceCommand))]
     public partial ReferenceListKind ReferenceKind { get; set; }
 
     [ObservableProperty]
@@ -1452,11 +1456,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
 
     public bool CanPrepareSelectedBranchSnapshot => CanMergeSelectedBranch;
 
-    public bool CanCreateBranch => ReferenceKind == ReferenceListKind.Branches && !IsGitOperationRunning;
-
-    public bool CanCreateTag => ReferenceKind == ReferenceListKind.Tags && !IsGitOperationRunning;
-
-    public bool CanCreateReference => ReferenceKind == ReferenceListKind.Tags ? CanCreateTag : CanCreateBranch;
+    public bool CanCreateReference => _mainWindowViewModel.CurrentRepository is not null && CanRunWhenIdle();
 
     public bool CanFetchSelectedBranch => ReferenceKind == ReferenceListKind.Branches
         && IsSelectedRemoteBranchMissingLocal
@@ -1749,8 +1749,8 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
             {
                 Task<DateTimeOffset?> lastFetchTask = _gitService.GetLastFetchTimeAsync(repository);
                 Task<SynchronizationSnapshot> snapshotTask = branch.IsLocal
-                    ? _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(repository, remote, [])
-                    : _gitService.Remotes.GetLocalSynchronizationSnapshotAsync(repository, remote, []);
+                    ? _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(repository, remote)
+                    : _gitService.Remotes.GetLocalSynchronizationSnapshotAsync(repository, remote);
                 await Task.WhenAll(lastFetchTask, snapshotTask);
 
                 if (_mainWindowViewModel.CurrentRepository?.Path == repository.Path)
@@ -1802,8 +1802,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
             {
                 SynchronizationSnapshot = await _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(
                     repository,
-                    comparisonRemote,
-                    []);
+                    comparisonRemote);
                 string configuredUpstream = SynchronizationSnapshot.Branches
                     .FirstOrDefault(item => item.Name == branchName)
                     ?.UpstreamBranch
@@ -1849,8 +1848,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
             {
                 SynchronizationSnapshot = await _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(
                     repository,
-                    comparisonRemote,
-                    []);
+                    comparisonRemote);
                 string successMessage = string.IsNullOrWhiteSpace(pushRemoteOption.RemoteName)
                     ? string.Format(
                         _localizationService.GetString("BranchPushRemoteResetSucceeded"),
@@ -2148,15 +2146,14 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
 
     private async Task CreateBranchAsync()
     {
-        if (_mainWindowViewModel.CurrentRepository is null)
+        if (_mainWindowViewModel.CurrentRepository is not { } repository)
         {
             ShowError(_localizationService.GetString("OpenRepositoryBeforeBranches"));
             return;
         }
 
-        BranchCreationRequest? request = await _dialogService.ShowCreateBranchDialogAsync(
-            _mainWindowViewModel.CurrentRepository);
-        if (request is null)
+        BranchCreationRequest? request = await _dialogService.ShowCreateBranchDialogAsync(repository);
+        if (request is null || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
         {
             return;
         }
@@ -2173,37 +2170,42 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         Func<Task> createOperation = request.Mode switch
         {
             BranchCreationMode.CheckoutEmptyOrphan => () => _gitService.Branches.CreateAndCheckoutOrphanBranchAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName),
             BranchCreationMode.EmptyOrphanWithInitialCommit => () => _gitService.Branches.CreateOrphanBranchAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName,
                 _localizationService.GetString("OrphanBranchInitialCommitMessage")),
             BranchCreationMode.CheckoutOrphanFromCommit => () => _gitService.Branches.CreateOrphanBranchFromCommitAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName,
                 request.StartPointHash!,
                 _localizationService.GetString("OrphanBranchSnapshotCommitMessage"),
                 checkout: true),
             BranchCreationMode.OrphanFromCommit => () => _gitService.Branches.CreateOrphanBranchFromCommitAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName,
                 request.StartPointHash!,
                 _localizationService.GetString("OrphanBranchSnapshotCommitMessage"),
                 checkout: false),
             BranchCreationMode.CheckoutFromCommit => () => _gitService.Branches.CreateAndCheckoutBranchAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName,
                 request.StartPointHash!),
             _ => () => _gitService.Branches.CreateBranchAsync(
-                _mainWindowViewModel.CurrentRepository,
+                repository,
                 request.BranchName,
                 request.StartPointHash!)
         };
 
         await ExecuteBranchOperationAsync(
             string.Format(_localizationService.GetString(progressMessageKey), request.BranchName),
-            createOperation,
+            async () =>
+            {
+                if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return false; }
+                await createOperation();
+                return ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository);
+            },
             async () =>
             {
                 bool checksOutBranch = request.Mode is
@@ -2450,14 +2452,14 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
 
     private async Task CreateTagAsync()
     {
-        if (_mainWindowViewModel.CurrentRepository is null)
+        if (_mainWindowViewModel.CurrentRepository is not { } repository)
         {
             ShowError(_localizationService.GetString("OpenRepositoryBeforeBranches"));
             return;
         }
 
-        var commits = await LoadCommitsForCreateDialogAsync();
-        if (commits is null)
+        IReadOnlyList<GitCommit>? commits = await LoadCommitsForCreateDialogAsync(repository);
+        if (commits is null || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
         {
             return;
         }
@@ -2469,14 +2471,14 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         }
 
         var request = await _dialogService.ShowCreateTagDialogAsync(commits);
-        if (request is null)
+        if (request is null || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
         {
             return;
         }
 
         await ExecuteTagOperationAsync(
             string.Format(_localizationService.GetString("TagCreateProgressMessage"), request.TagName),
-            () => _gitService.Tags.CreateTagAsync(_mainWindowViewModel.CurrentRepository, request),
+            () => _gitService.Tags.CreateTagAsync(repository, request),
             async () =>
             {
                 await RefreshBranchesCoreAsync();
@@ -3135,13 +3137,15 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
 
     private async Task ExecuteTagOperationAsync(string progressMessage, System.Func<Task> operation, System.Func<Task> onSuccess)
     {
+        RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
         await RunGitOperationAsync(progressMessage, async () =>
         {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
             try
             {
                 ClearResultMessages();
                 await operation();
-                await onSuccess();
+                if (ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { await onSuccess(); }
             }
             catch (FileNotFoundException)
             {
@@ -3828,6 +3832,77 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         OnPropertyChanged(nameof(BranchHistoryToggleText));
     }
 
+    private bool CanRestoreBranchHistoryEntry(BranchReflogDisplayItem? item) =>
+        !IsGitOperationRunning && !HasOperationInProgress
+        && SelectedBranch is { IsLocal: true, IsCurrent: true }
+        && item is not null && item.Entry.NewHash != _selectedBranchReflogEntries.FirstOrDefault()?.NewHash
+        && SelectedBranchHistoryEntries.Any(visibleItem => ReferenceEquals(visibleItem, item));
+
+    private async Task RestoreBranchHistoryEntryAsync(BranchReflogDisplayItem? item)
+    {
+        if (item is null || !CanRestoreBranchHistoryEntry(item)
+            || SelectedBranch is not GitBranch branch || _mainWindowViewModel.CurrentRepository is not RepositoryInfo repository)
+        {
+            return;
+        }
+
+        GitReflogEntry entry = item.Entry;
+        await ExecuteBranchOperationAsync(_localizationService.GetString("RestoreBranchHistoryProgress"), async () =>
+        {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return false; }
+            GitCommit head = await _gitService.GetLastCommitAsync(repository);
+            if (head.Hash == entry.NewHash) { return false; }
+
+            if (!await CanApplyRestoreAsync(head.Hash)) { return false; }
+            bool confirmed = await _dialogService.ConfirmAsync(
+                _localizationService.GetString("RestoreBranchHistoryTitle"),
+                string.Format(_localizationService.GetString("RestoreBranchHistoryMessage"),
+                    branch.Name, head.ShortHash, entry.ShortNewHash),
+                _localizationService.GetString("RestoreBranchHistoryConfirm"));
+            if (!confirmed || !await CanApplyRestoreAsync(head.Hash)) { return false; }
+
+            await _gitService.ChangeRecovery.ResetAsync(repository, entry.NewHash, "keep");
+            return true;
+        }, async () =>
+        {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
+            await RefreshBranchesCoreAsync();
+            if (ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
+            {
+                ShowSuccess(string.Format(_localizationService.GetString("RestoreBranchHistorySucceeded"),
+                    branch.Name, entry.ShortNewHash));
+            }
+        });
+
+        async Task<bool> CanApplyRestoreAsync(string expectedHead)
+        {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return false; }
+            GitOperationState operation = await _gitService.GetOperationStateAsync(repository);
+            GitStatusSnapshot status = await _gitService.GetStatusAsync(repository);
+            IReadOnlyList<GitBranch> localBranches = await _gitService.GetLocalBranchesAsync(repository);
+            GitCommit head = await _gitService.GetLastCommitAsync(repository);
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return false; }
+            if (SelectedBranch?.Name != branch.Name || head.Hash != expectedHead
+                || !localBranches.Any(localBranch => localBranch.IsCurrent && localBranch.Name == branch.Name))
+            {
+                ShowWarning(_localizationService.GetString("RestoreBranchHistoryChanged"));
+                return false;
+            }
+            if (operation.Kind != GitOperationKind.None)
+            {
+                ShowWarning(_localizationService.GetString("HistoryEditOperationInProgress"));
+                return false;
+            }
+            if (status.StagedChanges.Count > 0 || status.UnstagedChanges.Count > 0 || status.ConflictedChanges.Count > 0)
+            {
+                ShowWarning(_localizationService.GetString("RestoreBranchHistoryDirty"));
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     private void RebuildVisibleBranchHistory()
     {
         SelectedBranchHistoryEntries.Clear();
@@ -3849,7 +3924,8 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
                 GetReflogActionText(entry.Subject),
                 GetReflogDetails(entry.Subject),
                 metadata,
-                $"{previousHash} → {entry.ShortNewHash}"));
+                $"{previousHash} → {entry.ShortNewHash}",
+                entry));
         }
 
         OnPropertyChanged(nameof(HasMoreBranchHistoryEntries));
@@ -4041,6 +4117,7 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
     private void UpdateCommandStates()
     {
         RefreshBranchesCommand.NotifyCanExecuteChanged();
+        RestoreBranchHistoryEntryCommand.NotifyCanExecuteChanged();
         CreateReferenceCommand.NotifyCanExecuteChanged();
         FetchBranchCommand.NotifyCanExecuteChanged();
         FetchTagCommand.NotifyCanExecuteChanged();
@@ -4082,8 +4159,6 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         OnPropertyChanged(nameof(CanDeleteSelectedBranchDescription));
         OnPropertyChanged(nameof(CanMergeSelectedBranch));
         OnPropertyChanged(nameof(CanPrepareSelectedBranchSnapshot));
-        OnPropertyChanged(nameof(CanCreateBranch));
-        OnPropertyChanged(nameof(CanCreateTag));
         OnPropertyChanged(nameof(CanCreateReference));
         OnPropertyChanged(nameof(CanFetchSelectedBranch));
         OnPropertyChanged(nameof(CanFetchSelectedTag));
@@ -4614,21 +4689,16 @@ public sealed partial class BranchesViewModel : AppNotificationViewModelBase,
         OnPropertyChanged(nameof(ReferenceListTitle));
     }
 
-    private async Task<System.Collections.Generic.IReadOnlyList<GitCommit>?> LoadCommitsForCreateDialogAsync()
+    private async Task<IReadOnlyList<GitCommit>?> LoadCommitsForCreateDialogAsync(RepositoryInfo repository)
     {
-        if (_mainWindowViewModel.CurrentRepository is null)
-        {
-            ShowError(_localizationService.GetString("OpenRepositoryBeforeBranches"));
-            return null;
-        }
-
-        System.Collections.Generic.IReadOnlyList<GitCommit>? commits = null;
+        IReadOnlyList<GitCommit>? commits = null;
         await RunGitOperationAsync(_localizationService.GetString("LoadingCommitRange"), async () =>
         {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
             try
             {
                 ClearResultMessages();
-                commits = await _gitService.GetHistoryAsync(_mainWindowViewModel.CurrentRepository);
+                commits = await _gitService.GetHistoryAsync(repository);
             }
             catch (FileNotFoundException)
             {

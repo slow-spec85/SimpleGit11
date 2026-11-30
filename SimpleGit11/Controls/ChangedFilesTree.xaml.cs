@@ -93,6 +93,15 @@ public sealed partial class ChangedFilesTree : UserControl
 
     public MenuFlyout? FileContextMenu { get; set; }
 
+    public static readonly DependencyProperty IgnoreFolderCommandProperty = DependencyProperty.Register(
+        nameof(IgnoreFolderCommand), typeof(ICommand), typeof(ChangedFilesTree), new PropertyMetadata(null));
+
+    public ICommand? IgnoreFolderCommand
+    {
+        get => (ICommand?)GetValue(IgnoreFolderCommandProperty);
+        set => SetValue(IgnoreFolderCommandProperty, value);
+    }
+
     public static readonly DependencyProperty CopyTextCommandProperty = DependencyProperty.Register(
         nameof(CopyTextCommand), typeof(ICommand), typeof(ChangedFilesTree), new PropertyMetadata(null));
 
@@ -355,6 +364,9 @@ public sealed partial class ChangedFilesTree : UserControl
             ExpandAllFoldersMenuItem.Visibility = Model?.ExpandAllFoldersCommand.CanExecute(item) == true ? Visibility.Visible : Visibility.Collapsed;
             CollapseAllFoldersMenuItem.Visibility = Model?.CollapseAllFoldersCommand.CanExecute(item) == true ? Visibility.Visible : Visibility.Collapsed;
             CopyFolderNameMenuItem.CommandParameter = item.Name;
+            IgnoreFolderMenuItem.CommandParameter = item;
+            IgnoreFolderMenuItem.Visibility = IgnoreFolderCommand?.CanExecute(item) == true
+                ? Visibility.Visible : Visibility.Collapsed;
             if (args.TryGetPosition(target, out Windows.Foundation.Point position)) { FolderContextMenu.ShowAt(target, position); }
             else { FolderContextMenu.ShowAt(target); }
         }

@@ -72,17 +72,20 @@
             IsChecked="{x:Bind ViewModel.EditMessage, Mode=TwoWay}"
             Visibility="{x:Bind ViewModel.IsAmend, Mode=OneWay}" />
 
+        <StackPanel x:Name="BeforeMessageExtensions" Spacing="8" Visibility="Collapsed" />
+        <Grid Visibility="{x:Bind ViewModel.EditMessage, Mode=OneWay}">
+            <TextBlock Text="{x:Bind ViewModel.MessageHeader}" VerticalAlignment="Center" />
+            <StackPanel x:Name="MessageHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" />
+        </Grid>
         <TextBox
             x:Name="CommitMessageTextBox"
             AutomationProperties.AutomationId="CommitMessageTextBox"
             AcceptsReturn="True"
             AutomationProperties.HelpText="{x:Bind ViewModel.MessageHelpText, Mode=OneTime}"
-            Header="{x:Bind ViewModel.MessageHeader, Mode=OneTime}"
             MinHeight="120"
             MinWidth="420"
             MaxHeight="200"
             MaxWidth="600"
-            PlaceholderText="{x:Bind ViewModel.MessagePlaceholder, Mode=OneTime}"
             PreviewKeyDown="CommitMessageTextBox_PreviewKeyDown"
             SelectionChanged="CommitMessageTextBox_SelectionChanged"
             Text="{x:Bind ViewModel.Message, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

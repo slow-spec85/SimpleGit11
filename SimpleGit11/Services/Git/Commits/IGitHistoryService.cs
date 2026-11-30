@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using SimpleGit11.Models;
 
@@ -14,6 +15,9 @@ public interface IGitHistoryService
         int count);
 
     Task<IReadOnlyList<GitCommit>> GetRemainingCommitsAsync(RepositoryInfo repository, int skip);
+
+    Task<IReadOnlyList<GitCommit>> FindCommitsAsync(
+        RepositoryInfo repository, string query, CancellationToken cancellationToken);
 
     Task<GitCommit> GetLastCommitAsync(RepositoryInfo repository);
 

@@ -353,6 +353,14 @@ public sealed partial class BranchesPage : Page, IPageRefreshTarget, IRemoteSele
         }
     }
 
+    private void CopyTagNameMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { CommandParameter: string tagName })
+        {
+            ViewModel.CopyTextCommand.Execute(tagName);
+        }
+    }
+
     private void BranchTree_SelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
     {
         if (_synchronizingReferenceSelection || !IsLoaded) { return; }
@@ -461,6 +469,18 @@ public sealed partial class BranchesPage : Page, IPageRefreshTarget, IRemoteSele
     private async void BranchHistoryExpander_Expanded(object sender, EventArgs e)
     {
         await ViewModel.EnsureSelectedBranchHistoryLoadedAsync(forceRefresh: true);
+    }
+
+    private void BranchHistoryEntryFlyout_Opening(object sender, object args)
+    {
+        if (sender is MenuFlyout flyout && flyout.Items is [MenuFlyoutItem restoreItem, MenuFlyoutItem copyItem])
+        {
+            BranchReflogDisplayItem? entry = flyout.Target?.DataContext as BranchReflogDisplayItem;
+            restoreItem.CommandParameter = entry;
+            restoreItem.Command = ViewModel.RestoreBranchHistoryEntryCommand;
+            copyItem.CommandParameter = (flyout.Target as TextBlock)?.Text ?? entry?.HashTransition;
+            copyItem.Command = ViewModel.CopyTextCommand;
+        }
     }
 
     private async void TagInformationExpander_Expanded(object sender, EventArgs e)

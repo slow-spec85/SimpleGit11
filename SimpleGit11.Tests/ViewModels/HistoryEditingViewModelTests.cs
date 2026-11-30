@@ -60,6 +60,7 @@ public sealed class HistoryEditingViewModelTests
         await range.InitializeAsync(history);
 
         Assert.IsTrue(range.IsCommitHistoryAvailable);
+        Assert.IsTrue(range.IsCommitDetailsAvailable);
         Assert.IsTrue(range.IsCommitListVisible);
         Assert.IsTrue(range.IsFileListVisible);
         Assert.IsTrue(range.IsDiffVisible);
@@ -80,6 +81,7 @@ public sealed class HistoryEditingViewModelTests
         }
 
         Assert.IsFalse(range.IsCommitHistoryAvailable);
+        Assert.IsFalse(range.IsCommitDetailsAvailable);
         Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Collapsed, range.CommitDetailsBlockVisibility);
 
         await range.InitializeAsync(history);
@@ -89,6 +91,27 @@ public sealed class HistoryEditingViewModelTests
         Assert.IsFalse(range.IsFileListVisible);
         Assert.IsFalse(range.IsDiffVisible);
         Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Visible, range.CommitDetailsBlockVisibility);
+    }
+
+    [TestMethod]
+    public async Task CommitRange_SearchResultOffersDetailsWithoutACommitList()
+    {
+        Fixture fixture = new();
+        CommitRangeViewModel range = fixture.RangeViewModel;
+        GitCommit commit = fixture.Commits[0];
+        await range.InitializeAsync(new CommitDiffNavigationArgs("Found", "", commit, ShowCommitDetails: true));
+
+        Assert.AreSame(commit, range.SelectedCommit);
+        Assert.IsFalse(range.IsCommitHistoryAvailable);
+        Assert.IsTrue(range.IsCommitDetailsAvailable);
+        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Collapsed, range.CommitDetailsBlockVisibility);
+
+        range.IsCommitDetailsBlockVisible = true;
+        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Visible, range.CommitDetailsBlockVisibility);
+
+        await range.InitializeAsync(new RevisionDiffNavigationArgs("Compare", "", "main", "topic"));
+        Assert.IsFalse(range.IsCommitDetailsAvailable);
+        Assert.AreEqual(Microsoft.UI.Xaml.Visibility.Collapsed, range.CommitDetailsBlockVisibility);
     }
 
     [TestMethod]
@@ -703,15 +726,20 @@ public sealed class HistoryEditingViewModelTests
     }
 
     [TestMethod]
-    public async Task QuickMergeRequestsMessageAndQuickDeleteRequiresConfirmation()
+    public async Task QuickMergeUsesFixupWithoutEditingAndQuickDeleteRequiresConfirmation()
     {
         Fixture fixture = new();
         await fixture.ViewModel.RefreshHistoryAsync();
         fixture.ViewModel.SelectedCommit = fixture.Commits[0];
-        fixture.MessageAnswer = new CommitDialogResult("Together", false);
+        fixture.MessageDialog = () => throw new AssertFailedException("Quick merge must not open the message editor.");
+        fixture.Confirm = false;
         await fixture.ViewModel.MergeCommitWithPreviousCommand.ExecuteAsync(null);
-        StringAssert.Contains(fixture.Editor.Plan!, "reword bbbbbbb\nfixup ccccccc");
-        Assert.AreEqual("Together\n", fixture.Editor.Messages!["bbbbbbb"]);
+        Assert.AreEqual(0, fixture.Editor.RebaseCalls);
+
+        fixture.Confirm = true;
+        await fixture.ViewModel.MergeCommitWithPreviousCommand.ExecuteAsync(null);
+        StringAssert.Contains(fixture.Editor.Plan!, "pick bbbbbbb B\nfixup ccccccc");
+        Assert.IsNull(fixture.Editor.Messages);
         Assert.IsFalse(fixture.ViewModel.IsHistoryEditing);
         fixture.Confirm = false;
         await fixture.ViewModel.DeleteHistoryCommitCommand.ExecuteAsync(null);
@@ -837,7 +865,7 @@ public sealed class HistoryEditingViewModelTests
             else { await fixture.ViewModel.MergeDraftWithMessageCommand.ExecuteAsync(null); }
         }
         await fixture.ViewModel.ApplyHistoryEditCommand.ExecuteAsync(null);
-        Assert.IsFalse(fixture.ViewModel.IsHistoryEditing, fixture.LastNotification?.Message);
+        Assert.IsFalse(fixture.ViewModel.IsHistoryEditing, fixture.LastNotification?.Message + "\n" + fixture.LastNotification?.Details);
         Assert.AreEqual("HistoryEditCompleted", fixture.LastNotification?.Message, fixture.LastNotification?.Details);
         Assert.IsFalse(repository.FileExists(".git/rebase-merge/git-rebase-todo"));
         string files = await repository.RunGitAsync("ls-tree", "--name-only", "HEAD");
@@ -866,7 +894,7 @@ public sealed class HistoryEditingViewModelTests
         foreach (string name in new[] { "first", "second", "third" })
         {
             repository.WriteFile(name + ".txt", name);
-            await repository.CommitAllAsync(name);
+            await repository.CommitAllAsync(name == "first" ? "first\n\nOriginal body" : name);
         }
         Fixture fixture = new(repository);
         await fixture.ViewModel.RefreshHistoryAsync();
@@ -878,7 +906,12 @@ public sealed class HistoryEditingViewModelTests
         Assert.IsFalse(fixture.ViewModel.IsHistoryEditing);
         Assert.AreEqual(action == "reword" ? "3" : "2", await repository.RunGitAsync("rev-list", "--count", "HEAD"));
         Assert.AreEqual("third", await repository.RunGitAsync("log", "-1", "--format=%s"));
-        if (action != "drop") { StringAssert.Contains(await repository.RunGitAsync("log", "--format=%B"), "Changed\n\nBody"); }
+        if (action == "reword") { StringAssert.Contains(await repository.RunGitAsync("log", "--format=%B"), "Changed\n\nBody"); }
+        if (action == "fixup")
+        {
+            Assert.AreEqual("first\n\nOriginal body", await repository.RunGitAsync("log", "-1", "--format=%B", "HEAD^"));
+            Assert.AreEqual("second", await repository.RunGitAsync("show", "HEAD^:second.txt"));
+        }
         Assert.AreEqual(action != "drop", (await repository.RunGitAsync("ls-tree", "--name-only", "HEAD")).Contains("first.txt"));
     }
 
@@ -911,7 +944,9 @@ public sealed class HistoryEditingViewModelTests
         else { await fixture.ViewModel.MergeCommitWithPreviousCommand.ExecuteAsync(null); }
         Assert.IsFalse(fixture.ViewModel.IsHistoryEditing);
         string history = await repository.RunGitAsync("log", "--format=%B");
-        if (action != "drop") { StringAssert.Contains(history, "Changed\n\nBody"); }
+        if (action == "reword") { StringAssert.Contains(history, "Changed\n\nBody"); }
+        if (action == "merge-source") { Assert.AreEqual("main", await repository.RunGitAsync("log", "-1", "--format=%B", "HEAD^")); }
+        if (action == "merge-target") { Assert.AreEqual("merge", await repository.RunGitAsync("log", "-1", "--format=%B")); }
         Assert.AreEqual(action is "reword" or "merge-target" ? "1" : "0", await repository.RunGitAsync("rev-list", "--merges", "--count", "HEAD"));
         string files = await repository.RunGitAsync("ls-tree", "--name-only", "HEAD");
         StringAssert.Contains(files, "main.txt");
@@ -969,13 +1004,12 @@ public sealed class HistoryEditingViewModelTests
         Fixture fixture = new(repository) { NativePageSize = 1, Confirm = false };
         await fixture.ViewModel.RefreshHistoryAsync();
         fixture.ViewModel.SelectedCommit = fixture.ViewModel.Commits.Single();
-        fixture.MessageAnswer = new CommitDialogResult("Together", false);
         await fixture.ViewModel.MergeCommitWithPreviousCommand.ExecuteAsync(null);
         Assert.AreEqual("3", await repository.RunGitAsync("rev-list", "--count", "HEAD"));
         fixture.Confirm = true;
         await fixture.ViewModel.MergeCommitWithPreviousCommand.ExecuteAsync(null);
         Assert.AreEqual("2", await repository.RunGitAsync("rev-list", "--count", "HEAD"));
-        Assert.AreEqual("Together", await repository.RunGitAsync("log", "-1", "--format=%B"));
+        Assert.AreEqual("second", await repository.RunGitAsync("log", "-1", "--format=%B"));
         Assert.AreEqual("first.txt\nsecond.txt\nthird.txt", await repository.RunGitAsync("ls-tree", "--name-only", "HEAD"));
     }
 

@@ -17,6 +17,43 @@
     <Grid
         x:Name="RootLayout"
         DataContext="{x:Bind ViewModel, Mode=OneWay}">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="NavigationWarningIconBrush" Color="#805B25" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="NavigationWarningIconBrush" Color="#C5AD81" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="NavigationWarningIconBrush"
+                                         Color="{ThemeResource SystemColorWindowTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+                <Style x:Key="NavigationActionButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="Width" Value="28" />
+                    <Setter Property="Height" Value="28" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                </Style>
+                <Style x:Key="NavigationActionIconStyle" TargetType="FontIcon">
+                    <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
+                    <Setter Property="FontSize" Value="12" />
+                    <Setter Property="FontWeight" Value="Light" />
+                </Style>
+                <FontIcon x:Key="CompactChangesWarningIcon"
+                          Style="{StaticResource NavigationActionIconStyle}"
+                          FontSize="14"
+                          Foreground="{ThemeResource NavigationWarningIconBrush}"
+                          Glyph="&#xE7BA;" />
+            </ResourceDictionary>
+        </Grid.Resources>
         <NavigationView
             x:Name="ShellNavigation"
             AlwaysShowHeader="False"
@@ -32,6 +69,10 @@
             OpenPaneLength="300"
             PaneDisplayMode="Auto"
             SelectionChanged="ShellNavigation_SelectionChanged">
+            <NavigationView.Resources>
+                <!-- Offset the presenter's trailing inset so the leading icon and last action share a 24-DIP center inset. -->
+                <Thickness x:Key="NavigationViewItemContentPresenterMargin">4,-1,-8,-1</Thickness>
+            </NavigationView.Resources>
             <NavigationView.KeyboardAccelerators>
                 <KeyboardAccelerator
                     Key="Left"
@@ -40,35 +81,288 @@
             </NavigationView.KeyboardAccelerators>
             <NavigationView.MenuItems>
                 <NavigationViewItem
-                    x:Uid="RepositoryNavigationItem"
+                    x:Name="RepositoryNavigationItem"
                     AutomationProperties.AutomationId="RepositoryNavigationItem"
+                    HorizontalContentAlignment="Stretch"
                     Icon="Home"
                     IsSelected="True"
-                    Tag="Repository" />
+                    Tag="Repository">
+                    <NavigationViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                x:Uid="OpenRepositoryFolderMenuItem"
+                                Command="{x:Bind RepositoryViewModel.OpenCurrentRepositoryFolderCommand}" />
+                        </MenuFlyout>
+                    </NavigationViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="RepositoryNavigationLabel" x:Uid="RepositoryNavigationLabel"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button
+                            x:Name="OpenRepositoryFolderButton"
+                            x:Uid="OpenRepositoryFolderButton"
+                            AutomationProperties.AutomationId="OpenRepositoryFolderButton"
+                            Grid.Column="1"
+                            Style="{StaticResource NavigationActionButtonStyle}"
+                            Command="{x:Bind RepositoryViewModel.OpenCurrentRepositoryFolderCommand}">
+                            <FontIcon Style="{StaticResource NavigationActionIconStyle}" Glyph="&#xE8B7;" />
+                        </Button>
+                    </Grid>
+                </NavigationViewItem>
                 <NavigationViewItem
                     x:Name="ChangesNavigationItem"
-                    x:Uid="ChangesNavigationItem"
                     AutomationProperties.AutomationId="ChangesNavigationItem"
-                    Icon="Edit"
-                    Tag="Changes" />
+                    HorizontalContentAlignment="Stretch"
+                    Tag="Changes">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon x:Name="ChangesNavigationIcon" Symbol="Edit" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Uid="QuickCommitMenuItem"
+                                            AutomationProperties.AutomationId="QuickCommitMenuItem"
+                                            Command="{x:Bind ChangesViewModel.OpenQuickCommitDialogCommand}" />
+                        </MenuFlyout>
+                    </NavigationViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ChangesNavigationLabel" x:Uid="ChangesNavigationLabel"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <StackPanel x:Name="ChangesNavigationIndicators"
+                                    Grid.Column="1"
+                                    Margin="0,0,4,0"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                            <FontIcon x:Name="ChangesNavigationWarning"
+                                      AutomationProperties.AutomationId="ChangesNavigationWarning"
+                                      Style="{StaticResource NavigationActionIconStyle}"
+                                      Foreground="{ThemeResource NavigationWarningIconBrush}"
+                                      Glyph="&#xE7BA;"
+                                      Visibility="Collapsed" />
+                            <InfoBadge x:Name="ChangesNavigationCount"
+                                       AutomationProperties.AutomationId="ChangesNavigationCount"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                        <Button x:Name="QuickCommitButton"
+                                x:Uid="QuickCommitButton"
+                                AutomationProperties.AutomationId="QuickCommitButton"
+                                Grid.Column="2"
+                                Style="{StaticResource NavigationActionButtonStyle}"
+                                Command="{x:Bind ChangesViewModel.OpenQuickCommitDialogCommand}">
+                            <FontIcon Style="{StaticResource NavigationActionIconStyle}" Glyph="&#xE73E;" />
+                        </Button>
+                    </Grid>
+                </NavigationViewItem>
                 <NavigationViewItem
-                    x:Uid="HistoryNavigationItem"
+                    x:Name="HistoryNavigationItem"
                     AutomationProperties.AutomationId="HistoryNavigationItem"
+                    HorizontalContentAlignment="Stretch"
                     Icon="Clock"
-                    Tag="History" />
+                    Tag="History">
+                    <NavigationViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                x:Uid="FindCommitMenuItem"
+                                AutomationProperties.AutomationId="FindCommitMenuItem"
+                                Click="FindCommitMenuItem_Click"
+                                IsEnabled="{x:Bind RepositoryViewModel.IsRepositoryOpen, Mode=OneWay}" />
+                        </MenuFlyout>
+                    </NavigationViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="HistoryNavigationLabel" x:Uid="HistoryNavigationLabel"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button
+                            x:Name="FindCommitButton"
+                            x:Uid="FindCommitButton"
+                            AutomationProperties.AutomationId="FindCommitButton"
+                            Grid.Column="1"
+                            Style="{StaticResource NavigationActionButtonStyle}"
+                            IsEnabled="{x:Bind RepositoryViewModel.IsRepositoryOpen, Mode=OneWay}">
+                            <Button.Flyout>
+                                <Flyout x:Name="FindCommitFlyout"
+                                        Placement="Right"
+                                        Opened="FindCommitFlyout_Opened"
+                                        Closed="FindCommitFlyout_Closed">
+                                    <Flyout.FlyoutPresenterStyle>
+                                        <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                                            <Setter Property="MinWidth" Value="558" />
+                                            <Setter Property="MaxWidth" Value="558" />
+                                            <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                                            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                                            <Setter Property="ScrollViewer.VerticalScrollMode" Value="Disabled" />
+                                            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+                                        </Style>
+                                    </Flyout.FlyoutPresenterStyle>
+                                    <!-- Leave room for the native padding and the wider high contrast border. -->
+                                    <StackPanel Width="522" HorizontalAlignment="Center" Spacing="6">
+                                        <AutoSuggestBox x:Name="FindCommitQuery"
+                                                        x:Uid="FindCommitQuery"
+                                                        AutomationProperties.AutomationId="FindCommitQuery"
+                                                        QueryIcon="Find"
+                                                        QuerySubmitted="FindCommitQuery_QuerySubmitted"
+                                                        TextChanged="FindCommitQuery_TextChanged" />
+                                        <ListView x:Name="FindCommitResults"
+                                                  AutomationProperties.AutomationId="FindCommitResults"
+                                                  MaxHeight="224"
+                                                  ScrollViewer.HorizontalScrollMode="Disabled"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                  SelectionChanged="FindCommitResults_SelectionChanged">
+                                            <ListView.ItemContainerStyle>
+                                                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                    <Setter Property="Margin" Value="0,2" />
+                                                    <Setter Property="Padding" Value="12,4" />
+                                                </Style>
+                                            </ListView.ItemContainerStyle>
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="models:GitCommit">
+                                                    <TextBlock Text="{x:Bind Title}"
+                                                               MaxLines="2"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               TextWrapping="Wrap">
+                                                        <ToolTipService.ToolTip>
+                                                            <ToolTip MaxWidth="520">
+                                                                <TextBlock Text="{x:Bind Message}" TextWrapping="Wrap" />
+                                                            </ToolTip>
+                                                        </ToolTipService.ToolTip>
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                        <TextBlock x:Name="FindCommitStatusText"
+                                                   AutomationProperties.LiveSetting="Polite"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed" />
+                                        <StackPanel HorizontalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Spacing="8">
+                                            <Button x:Name="CopyFoundCommitHashButton"
+                                                    x:Uid="CopyFoundCommitHashButton"
+                                                    AutomationProperties.AutomationId="CopyFoundCommitHashButton"
+                                                    Click="CopyFoundCommitHashButton_Click"
+                                                    IsEnabled="False" />
+                                            <Button x:Name="OpenFoundCommitButton"
+                                                    x:Uid="OpenFoundCommitButton"
+                                                    AutomationProperties.AutomationId="OpenFoundCommitButton"
+                                                    Click="OpenFoundCommitButton_Click"
+                                                    IsEnabled="False" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                            <FontIcon Style="{StaticResource NavigationActionIconStyle}" Glyph="&#xE721;" />
+                        </Button>
+                    </Grid>
+                </NavigationViewItem>
                 <NavigationViewItem
-                    x:Uid="BranchesNavigationItem"
+                    x:Name="BranchesNavigationItem"
                     AutomationProperties.AutomationId="BranchesNavigationItem"
+                    HorizontalContentAlignment="Stretch"
                     Tag="Branches">
                     <NavigationViewItem.Icon>
                         <controls:BranchIcon />
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Uid="QuickCreateBranchMenuItem"
+                                            AutomationProperties.AutomationId="QuickCreateBranchMenuItem"
+                                            Command="{x:Bind BranchesViewModel.CreateBranchCommand}" />
+                            <MenuFlyoutItem x:Uid="QuickCreateTagMenuItem"
+                                            AutomationProperties.AutomationId="QuickCreateTagMenuItem"
+                                            Command="{x:Bind BranchesViewModel.CreateTagCommand}" />
+                        </MenuFlyout>
+                    </NavigationViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="BranchesNavigationLabel" x:Uid="BranchesNavigationLabel"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <StackPanel x:Name="BranchQuickActions" Grid.Column="1" Orientation="Horizontal">
+                            <Button x:Uid="QuickCreateBranchButton"
+                                    AutomationProperties.AutomationId="QuickCreateBranchButton"
+                                    Style="{StaticResource NavigationActionButtonStyle}"
+                                    Command="{x:Bind BranchesViewModel.CreateBranchCommand}">
+                                <controls:BranchIcon />
+                            </Button>
+                            <Button x:Uid="QuickCreateTagButton"
+                                    AutomationProperties.AutomationId="QuickCreateTagButton"
+                                    Style="{StaticResource NavigationActionButtonStyle}"
+                                    Command="{x:Bind BranchesViewModel.CreateTagCommand}">
+                                <FontIcon Style="{StaticResource NavigationActionIconStyle}" Glyph="&#xE8EC;" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
                 </NavigationViewItem>
                 <NavigationViewItem
-                    x:Uid="SynchronizationNavigationItem"
+                    x:Name="SynchronizationNavigationItem"
                     AutomationProperties.AutomationId="SynchronizationNavigationItem"
+                    HorizontalContentAlignment="Stretch"
                     Icon="Globe"
-                    Tag="Synchronization" />
+                    Tag="Synchronization">
+                    <NavigationViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Uid="QuickSynchronizeMenuItem"
+                                            AutomationProperties.AutomationId="QuickSynchronizeMenuItem"
+                                            Command="{x:Bind SynchronizationViewModel.QuickSynchronizeCommand}" />
+                        </MenuFlyout>
+                    </NavigationViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SynchronizationNavigationLabel" x:Uid="SynchronizationNavigationLabel"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <Button x:Name="QuickSynchronizeButton"
+                                AutomationProperties.AutomationId="QuickSynchronizeButton"
+                                Grid.Column="1"
+                                Width="Auto"
+                                MinWidth="28"
+                                Style="{StaticResource NavigationActionButtonStyle}"
+                                Command="{x:Bind SynchronizationViewModel.QuickSynchronizeCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Margin="6,0,0,0" VerticalAlignment="Center"
+                                      Visibility="{x:Bind SynchronizationViewModel.QuickSynchronizationIncomingVisibility, Mode=OneWay}">
+                                    <InfoBadge AutomationProperties.AutomationId="QuickSynchronizationIncomingCount"
+                                               Padding="13,0,0,0" VerticalAlignment="Center"
+                                               Value="{x:Bind SynchronizationViewModel.QuickSynchronizationIncomingCount, Mode=OneWay}" />
+                                    <TextBlock AutomationProperties.AutomationId="QuickSynchronizationIncomingArrow"
+                                               Text="↓" Margin="4,0,0,2" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                               FontSize="{ThemeResource InfoBadgeValueFontSize}"
+                                               Foreground="{ThemeResource InfoBadgeForeground}" IsHitTestVisible="False" />
+                                </Grid>
+                                <Grid Margin="6,0,0,0" VerticalAlignment="Center"
+                                      Visibility="{x:Bind SynchronizationViewModel.QuickSynchronizationOutgoingVisibility, Mode=OneWay}">
+                                    <InfoBadge AutomationProperties.AutomationId="QuickSynchronizationOutgoingCount"
+                                               Padding="13,0,0,0" VerticalAlignment="Center"
+                                               Value="{x:Bind SynchronizationViewModel.QuickSynchronizationOutgoingCount, Mode=OneWay}" />
+                                    <TextBlock AutomationProperties.AutomationId="QuickSynchronizationOutgoingArrow"
+                                               Text="↑" Margin="4,0,0,2" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                               FontSize="{ThemeResource InfoBadgeValueFontSize}"
+                                               Foreground="{ThemeResource InfoBadgeForeground}" IsHitTestVisible="False" />
+                                </Grid>
+                                <FontIcon Width="28" Style="{StaticResource NavigationActionIconStyle}" Glyph="&#xE895;" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>

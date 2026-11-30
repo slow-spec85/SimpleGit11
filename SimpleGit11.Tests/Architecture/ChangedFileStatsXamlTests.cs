@@ -204,13 +204,18 @@ public sealed class ChangedFileStatsXamlTests
             .All(element => RequiredAttribute(element, "Width") == "18"
                 && RequiredAttribute(element, "Height") == "18"));
         XElement[] commands = document.Descendants().Where(element => element.Name.LocalName == "MenuFlyoutItem").ToArray();
-        CollectionAssert.AreEqual(new[] { "ExpandAllFoldersMenuFlyoutItem", "CollapseAllFoldersMenuFlyoutItem", "CopyNameMenuFlyoutItem" },
+        CollectionAssert.AreEqual(new[]
+        {
+            "ExpandAllFoldersMenuFlyoutItem", "CollapseAllFoldersMenuFlyoutItem",
+            "CopyNameMenuFlyoutItem", "IgnoreChangeMenuFlyoutItem"
+        },
             commands.Select(element => RequiredXamlAttribute(element, "Uid")).ToArray());
         StringAssert.Contains(RequiredAttribute(commands[0], "Command"), "Model.ExpandAllFoldersCommand");
         StringAssert.Contains(RequiredAttribute(commands[1], "Command"), "Model.CollapseAllFoldersCommand");
         Assert.AreEqual("\uE70D", RequiredAttribute(commands[0].Descendants().Single(element => element.Name.LocalName == "FontIcon"), "Glyph"));
         Assert.AreEqual("\uE76C", RequiredAttribute(commands[1].Descendants().Single(element => element.Name.LocalName == "FontIcon"), "Glyph"));
         StringAssert.Contains(RequiredAttribute(commands[2], "Command"), "CopyTextCommand");
+        StringAssert.Contains(RequiredAttribute(commands[3], "Command"), "IgnoreFolderCommand");
         Assert.AreEqual("FlyoutBase.AttachedFlyout", commands[0].Parent!.Parent!.Name.LocalName);
     }
 
@@ -302,11 +307,14 @@ public sealed class ChangedFileStatsXamlTests
     {
         XDocument tree = LoadApplicationXaml("Controls", "ChangedFilesTree.xaml");
         XDocument flat = LoadApplicationXaml("Pages", "ChangesPage.xaml");
+        XName uid = XName.Get("Uid", "http://schemas.microsoft.com/winfx/2006/xaml");
         XElement treeText = tree.Descendants().Single(element => element.Name.LocalName == "TextBlock"
-            && ((string?)element.Attribute("Text"))?.Contains("StateLabel", StringComparison.Ordinal) == true);
+            && (string?)element.Attribute(uid) == "StagedChangeBadgeTextBlock");
         XElement flatText = flat.Descendants().Single(element => element.Name.LocalName == "TextBlock"
-            && ((string?)element.Attribute("Text"))?.Contains("StateLabel", StringComparison.Ordinal) == true);
+            && (string?)element.Attribute(uid) == "StagedChangeBadgeTextBlock");
         Assert.AreEqual("Border", treeText.Parent!.Name.LocalName);
+        StringAssert.Contains(RequiredAttribute(treeText.Parent, "Visibility"), "IsStagedIndicatorVisible");
+        StringAssert.Contains(RequiredAttribute(treeText.Parent, "Visibility"), "Mode=OneWay");
         Assert.IsNull(treeText.Parent.Attribute("Margin"));
         foreach (string attribute in new[] { "Padding", "Background", "CornerRadius" })
         {

@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Text.Json;
 using SimpleGit11.Models;
+using SimpleGit11.Services.Execution;
 
 namespace SimpleGit11.Services;
 
@@ -18,21 +22,28 @@ public sealed class SettingsService : ISettingsService
     private const string EditorFontSizeKey = "EditorFontSize";
     private const string EditorLineSpacingKey = "EditorLineSpacing";
     private readonly ILocalSettingsStore _localSettingsStore;
+    private readonly IExecutionContextService _executionContextService;
+    private readonly ConcurrentDictionary<string, string> _sessionDefaultRemotes = new();
 
-    public SettingsService(ILocalSettingsStore localSettingsStore)
+    public SettingsService(ILocalSettingsStore localSettingsStore, IExecutionContextService executionContextService)
     {
         _localSettingsStore = localSettingsStore;
+        _executionContextService = executionContextService;
         Current = new AppSettings
         {
             ThemeMode = LoadEnum(ThemeModeKey, AppThemeMode.System),
             Language = LoadEnum(LanguageKey, AppLanguage.System),
-            DefaultRemoteName = LoadString(nameof(AppSettings.DefaultRemoteName), "origin"),
             FetchOnRepositoryOpen = LoadBool(nameof(AppSettings.FetchOnRepositoryOpen), false),
+            PullOnRepositoryOpen = LoadBool(nameof(AppSettings.PullOnRepositoryOpen), false),
+            PushOnApplicationClose = LoadBool(nameof(AppSettings.PushOnApplicationClose), false),
+            PushAllOnApplicationClose = LoadBool(nameof(AppSettings.PushAllOnApplicationClose), false),
             RefreshOnWindowActivation = LoadBool(nameof(AppSettings.RefreshOnWindowActivation), false),
+            CheckForChangesInBackground = LoadBool(nameof(AppSettings.CheckForChangesInBackground), true),
             ChangesPollIntervalSeconds = LoadInt(nameof(AppSettings.ChangesPollIntervalSeconds),
                 AppSettings.DefaultChangesPollIntervalSeconds, AppSettings.MinimumChangesPollIntervalSeconds,
                 AppSettings.MaximumChangesPollIntervalSeconds),
             ShowFileFolders = LoadBool(nameof(AppSettings.ShowFileFolders), false),
+            ShowNavigationQuickActions = LoadBool(nameof(AppSettings.ShowNavigationQuickActions), true),
             RecentRepositoriesCount = LoadInt(nameof(AppSettings.RecentRepositoriesCount),
                 AppSettings.DefaultRecentRepositoriesCount, MinimumRecentRepositoriesCount, MaximumRecentRepositoriesCount),
             OpenLastRepositoryOnStartup = LoadBool(nameof(AppSettings.OpenLastRepositoryOnStartup), false),
@@ -75,16 +86,73 @@ public sealed class SettingsService : ISettingsService
         _localSettingsStore.SetString(IgnoreWhitespaceInDiffKey, ignoreWhitespace.ToString());
     }
 
-    public void SetDefaultRemoteName(string remoteName)
+    public string? GetDefaultRemoteName(RepositoryInfo repository)
     {
-        Current.DefaultRemoteName = string.IsNullOrWhiteSpace(remoteName) ? "origin" : remoteName.Trim();
-        _localSettingsStore.SetString(nameof(AppSettings.DefaultRemoteName), Current.DefaultRemoteName);
+        string key = GetDefaultRemoteKey(repository, out bool persist);
+        string? remoteName = persist
+            ? _localSettingsStore.GetString(key)
+            : _sessionDefaultRemotes.GetValueOrDefault(key);
+        return string.IsNullOrWhiteSpace(remoteName) ? null : remoteName;
+    }
+
+    public void SetDefaultRemoteName(RepositoryInfo repository, string? remoteName)
+    {
+        string key = GetDefaultRemoteKey(repository, out bool persist);
+        if (persist)
+        {
+            _localSettingsStore.SetString(key, remoteName ?? "");
+        }
+        else if (remoteName is not null)
+        {
+            _sessionDefaultRemotes[key] = remoteName;
+        }
+        else
+        {
+            _sessionDefaultRemotes.TryRemove(key, out _);
+        }
+    }
+
+    private string GetDefaultRemoteKey(RepositoryInfo repository, out bool persist)
+    {
+        ExecutionContext context = _executionContextService.Current;
+        persist = context.IsLocal || !string.IsNullOrWhiteSpace(context.ConnectionProfileId);
+
+        IRepositoryPathService paths = context.Runtime.Paths;
+        string path = paths.Normalize(string.IsNullOrWhiteSpace(repository.CommonGitDirectory)
+            ? repository.Path
+            : repository.CommonGitDirectory);
+        path = paths.Style == RepositoryPathStyle.Windows ? path.TrimEnd('\\', '/').ToUpperInvariant() : path.TrimEnd('/');
+        string?[] identity =
+        [
+            context.IsLocal ? null : context.ProviderId,
+            persist ? context.ConnectionProfileId : context.Id.ToString(),
+            path
+        ];
+        return $"RepositoryDefaultRemote:{JsonSerializer.Serialize(identity)}";
     }
 
     public void SetFetchOnRepositoryOpen(bool fetch)
     {
         Current.FetchOnRepositoryOpen = fetch;
         _localSettingsStore.SetString(nameof(AppSettings.FetchOnRepositoryOpen), fetch.ToString());
+    }
+
+    public void SetPullOnRepositoryOpen(bool pull)
+    {
+        Current.PullOnRepositoryOpen = pull;
+        _localSettingsStore.SetString(nameof(AppSettings.PullOnRepositoryOpen), pull.ToString());
+    }
+
+    public void SetPushOnApplicationClose(bool push)
+    {
+        Current.PushOnApplicationClose = push;
+        _localSettingsStore.SetString(nameof(AppSettings.PushOnApplicationClose), push.ToString());
+    }
+
+    public void SetPushAllOnApplicationClose(bool pushAll)
+    {
+        Current.PushAllOnApplicationClose = pushAll;
+        _localSettingsStore.SetString(nameof(AppSettings.PushAllOnApplicationClose), pushAll.ToString());
     }
 
     public void SetRefreshOnWindowActivation(bool enabled)
@@ -99,6 +167,12 @@ public sealed class SettingsService : ISettingsService
         _localSettingsStore.SetString(nameof(AppSettings.RecentRepositoriesCount), Current.RecentRepositoriesCount.ToString());
     }
 
+    public void SetCheckForChangesInBackground(bool enabled)
+    {
+        Current.CheckForChangesInBackground = enabled;
+        _localSettingsStore.SetString(nameof(AppSettings.CheckForChangesInBackground), enabled.ToString());
+    }
+
     public void SetChangesPollIntervalSeconds(int seconds)
     {
         Current.ChangesPollIntervalSeconds = Math.Clamp(
@@ -111,6 +185,12 @@ public sealed class SettingsService : ISettingsService
     {
         Current.ShowFileFolders = enabled;
         _localSettingsStore.SetString(nameof(AppSettings.ShowFileFolders), enabled.ToString());
+    }
+
+    public void SetShowNavigationQuickActions(bool enabled)
+    {
+        Current.ShowNavigationQuickActions = enabled;
+        _localSettingsStore.SetString(nameof(AppSettings.ShowNavigationQuickActions), enabled.ToString());
     }
 
     public void SetOpenLastRepositoryOnStartup(bool open)

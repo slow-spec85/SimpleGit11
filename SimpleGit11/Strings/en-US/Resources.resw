@@ -117,19 +117,19 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="RepositoryNavigationItem.Content" xml:space="preserve">
+  <data name="RepositoryNavigationLabel.Text" xml:space="preserve">
     <value>Repository</value>
   </data>
-  <data name="ChangesNavigationItem.Content" xml:space="preserve">
+  <data name="ChangesNavigationLabel.Text" xml:space="preserve">
     <value>Changes</value>
   </data>
-  <data name="HistoryNavigationItem.Content" xml:space="preserve">
+  <data name="HistoryNavigationLabel.Text" xml:space="preserve">
     <value>History</value>
   </data>
-  <data name="BranchesNavigationItem.Content" xml:space="preserve">
+  <data name="BranchesNavigationLabel.Text" xml:space="preserve">
     <value>Branches</value>
   </data>
-  <data name="SynchronizationNavigationItem.Content" xml:space="preserve">
+  <data name="SynchronizationNavigationLabel.Text" xml:space="preserve">
     <value>Synchronization</value>
   </data>
   <data name="AboutNavigationItem.Content" xml:space="preserve">
@@ -285,8 +285,59 @@
   <data name="SettingsDescriptionTextBlock.Text" xml:space="preserve">
     <value>Customize appearance, language, and Git settings.</value>
   </data>
-  <data name="AppearanceTitleTextBlock.Text" xml:space="preserve">
+  <data name="AppearanceSettingsTab.Content" xml:space="preserve">
     <value>Appearance</value>
+  </data>
+  <data name="ApplicationSettingsTab.Content" xml:space="preserve">
+    <value>Application</value>
+  </data>
+  <data name="GitGlobalSettingsTab.Content" xml:space="preserve">
+    <value>Git global</value>
+  </data>
+  <data name="GitGlobalSettingsTabTooltip.Text" xml:space="preserve">
+    <value>Git settings applied to all repositories for the current user.</value>
+  </data>
+  <data name="GitLocalSettingsTabTooltip.Text" xml:space="preserve">
+    <value>Git settings applied only to the current repository.</value>
+  </data>
+  <data name="GitLocalSettingsTab.Content" xml:space="preserve">
+    <value>Git local</value>
+  </data>
+  <data name="GitDefaultsGroup.Text" xml:space="preserve">
+    <value>Defaults</value>
+  </data>
+  <data name="GitSynchronizationGroup.Text" xml:space="preserve">
+    <value>Synchronization</value>
+  </data>
+  <data name="GitAuthorGroup.Text" xml:space="preserve">
+    <value>Commit author</value>
+  </data>
+  <data name="GitAuthenticationGroup.Text" xml:space="preserve">
+    <value>Authentication</value>
+  </data>
+  <data name="GitWorkingTreeGroup.Text" xml:space="preserve">
+    <value>Working tree</value>
+  </data>
+  <data name="GitManageCredentialsTitle.Text" xml:space="preserve">
+    <value>Manage credentials</value>
+  </data>
+  <data name="GitSshExecutableTitle.Text" xml:space="preserve">
+    <value>SSH executable path</value>
+  </data>
+  <data name="SshSettingsTab.Content" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="SettingsSynchronizationTitle.Text" xml:space="preserve">
+    <value>Automatic synchronization</value>
+  </data>
+  <data name="GeneralSettingsTitle.Text" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="ApplicationBehaviorSettingsTitle.Text" xml:space="preserve">
+    <value>Behavior</value>
+  </data>
+  <data name="EditorSettingsTitle.Text" xml:space="preserve">
+    <value>Editor</value>
   </data>
   <data name="ThemeSettingsCardHeaderTextBlock.Text" xml:space="preserve">
     <value>Theme</value>
@@ -907,9 +958,6 @@
   <data name="TagCreateAnnotatedToggleSwitch.OffContent" xml:space="preserve">
     <value>Lightweight</value>
   </data>
-  <data name="TagCreateMessageTextBox.Header" xml:space="preserve">
-    <value>Tag message</value>
-  </data>
   <data name="TagCreateMessageTextBox.PlaceholderText" xml:space="preserve">
     <value>Describe this tag</value>
   </data>
@@ -1285,8 +1333,8 @@
   <data name="RemoteAtomicPushNotSupported" xml:space="preserve">
     <value>The remote repository does not support atomic push. Use the regular Push command.</value>
   </data>
-  <data name="RepositorySettingsTitleTextBlock.Text" xml:space="preserve">
-    <value>Current repository settings</value>
+  <data name="RepositorySettingsTitleFormat" xml:space="preserve">
+    <value>Current repository settings · {0}</value>
   </data>
   <data name="InitialBranchNameSettingsCardHeaderTextBlock.Text" xml:space="preserve">
     <value>Default initial branch</value>
@@ -1329,9 +1377,6 @@
   </data>
   <data name="CredentialHelperSetupDialogPrimaryButton" xml:space="preserve">
     <value>Apply</value>
-  </data>
-  <data name="GlobalRepositorySettingsTitleTextBlock.Text" xml:space="preserve">
-    <value>Global Git settings</value>
   </data>
   <data name="CommitDialogPrimaryButton" xml:space="preserve">
     <value>Commit</value>
@@ -1801,6 +1846,12 @@
   <data name="IgnoreFileFailed" xml:space="preserve">
     <value>Failed to add the file to .gitignore</value>
   </data>
+  <data name="IgnoreFolderSucceeded" xml:space="preserve">
+    <value>Folder {0} was added to .gitignore</value>
+  </data>
+  <data name="IgnoreFolderFailed" xml:space="preserve">
+    <value>Failed to add the folder to .gitignore</value>
+  </data>
   <data name="CheckoutBranchMenuFlyoutItem.Text" xml:space="preserve">
     <value>Checkout</value>
   </data>
@@ -1995,6 +2046,12 @@
   </data>
   <data name="SynchronizationFetchNotPerformed" xml:space="preserve">
     <value>Fetch has not been performed yet.</value>
+  </data>
+  <data name="SynchronizationReceivedTags" xml:space="preserve">
+    <value>Tags were fetched.</value>
+  </data>
+  <data name="SynchronizationReceivedTagsDetails" xml:space="preserve">
+    <value>Received tags</value>
   </data>
   <data name="SynchronizationLastFetch" xml:space="preserve">
     <value>Last successful fetch: {0}</value>
@@ -2991,6 +3048,30 @@
   </data>
   <data name="BranchHistoryLocalNotice.Text" xml:space="preserve">
     <value>The reflog exists only in this local repository and may be expired by Git. Branch switching is normally recorded in the HEAD reflog and does not appear here unless the branch tip moved.</value>
+  </data>
+  <data name="RestoreBranchHistoryEntryMenuFlyoutItem.Text" xml:space="preserve">
+    <value>Return branch to this entry…</value>
+  </data>
+  <data name="RestoreBranchHistoryTitle" xml:space="preserve">
+    <value>Return branch to this entry</value>
+  </data>
+  <data name="RestoreBranchHistoryMessage" xml:space="preserve">
+    <value>Move branch “{0}” from {1} to {2}? The branch will return to the state recorded by this entry. Its current tip will remain available in the branch reflog.</value>
+  </data>
+  <data name="RestoreBranchHistoryConfirm" xml:space="preserve">
+    <value>Return branch</value>
+  </data>
+  <data name="RestoreBranchHistoryProgress" xml:space="preserve">
+    <value>Restoring branch history…</value>
+  </data>
+  <data name="RestoreBranchHistorySucceeded" xml:space="preserve">
+    <value>Branch “{0}” was returned to {1}.</value>
+  </data>
+  <data name="RestoreBranchHistoryChanged" xml:space="preserve">
+    <value>The current branch or its tip changed. Refresh the branch history and try again.</value>
+  </data>
+  <data name="RestoreBranchHistoryDirty" xml:space="preserve">
+    <value>Commit or stash your local changes before restoring the branch.</value>
   </data>
   <data name="BranchHistoryEntriesCardTitle.Text" xml:space="preserve">
     <value>Retained movements</value>
@@ -4249,7 +4330,7 @@ The rule has been quarantined for this editor session and will be skipped until 
     <value>Could not change the global Git URL redirect rules.</value>
   </data>
   <data name="GlobalGitSettingsTitleFormat" xml:space="preserve">
-    <value>Git settings on {0}</value>
+    <value>Global Git settings · {0}</value>
   </data>
   <data name="OpenRemoteRepositoryDialogTitle" xml:space="preserve">
     <value>Open remote repository</value>
@@ -4344,19 +4425,19 @@ only — fast-forward only; Not set — inherit.</value>
     <value>(empty value)</value>
   </data>
   <data name="DefaultRemoteNameDescriptionTextBlock.Text" xml:space="preserve">
-    <value>Remote name to select when opening a repository. Falls back to origin or the first available remote.</value>
+    <value>Saved for the current repository. If no remote is selected or the saved remote is unavailable, origin or the first available remote is used.</value>
   </data>
   <data name="DefaultRemoteNameHeaderTextBlock.Text" xml:space="preserve">
     <value>Default active remote</value>
   </data>
-  <data name="DefaultRemoteNameTextBox.AutomationProperties.Name" xml:space="preserve">
+  <data name="DefaultRemoteComboBox.AutomationProperties.Name" xml:space="preserve">
     <value>Default active remote</value>
   </data>
-  <data name="DefaultRemoteNameTextBox.PlaceholderText" xml:space="preserve">
-    <value>origin</value>
+  <data name="DefaultRemoteNoneOption" xml:space="preserve">
+    <value>Not selected</value>
   </data>
   <data name="FetchOnRepositoryOpenDescriptionTextBlock.Text" xml:space="preserve">
-    <value>Open the synchronization page and perform a full refresh, just like the Refresh button.</value>
+    <value>Fetch changes in the background. Open the synchronization page if incoming changes remain.</value>
   </data>
   <data name="FetchOnRepositoryOpenHeaderTextBlock.Text" xml:space="preserve">
     <value>Fetch changes from the server when opening a repository</value>
@@ -4364,8 +4445,68 @@ only — fast-forward only; Not set — inherit.</value>
   <data name="FetchOnRepositoryOpenToggleSwitch.AutomationProperties.Name" xml:space="preserve">
     <value>Fetch changes from the server when opening a repository</value>
   </data>
-  <data name="ApplicationSettingsTitleTextBlock.Text" xml:space="preserve">
-    <value>Application settings</value>
+  <data name="FetchOnRepositoryOpenToggleSwitch.OnContent" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="FetchOnRepositoryOpenToggleSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="PullOnRepositoryOpenHeaderTextBlock.Text" xml:space="preserve">
+    <value>Pull changes automatically</value>
+  </data>
+  <data name="PullOnRepositoryOpenDescriptionTextBlock.Text" xml:space="preserve">
+    <value>Run git pull after fetching if the current branch has incoming commits.</value>
+  </data>
+  <data name="PullOnRepositoryOpenToggleSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Pull changes automatically</value>
+  </data>
+  <data name="PullOnRepositoryOpenToggleSwitch.OnContent" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PullOnRepositoryOpenToggleSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="PushOnApplicationCloseHeaderTextBlock.Text" xml:space="preserve">
+    <value>Push changes when closing the app</value>
+  </data>
+  <data name="PushOnApplicationCloseDescriptionTextBlock.Text" xml:space="preserve">
+    <value>Ask for confirmation before pushing changes from the open repository.</value>
+  </data>
+  <data name="PushOnApplicationCloseToggleSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Push changes when closing the app</value>
+  </data>
+  <data name="PushOnApplicationCloseToggleSwitch.OnContent" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PushOnApplicationCloseToggleSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="PushAllOnApplicationCloseHeaderTextBlock.Text" xml:space="preserve">
+    <value>Push all branches and tags</value>
+  </data>
+  <data name="PushAllOnApplicationCloseDescriptionTextBlock.Text" xml:space="preserve">
+    <value>When off, push only the current branch.</value>
+  </data>
+  <data name="PushAllOnApplicationCloseToggleSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Push all branches and tags</value>
+  </data>
+  <data name="PushAllOnApplicationCloseToggleSwitch.OnContent" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="PushAllOnApplicationCloseToggleSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="PushBeforeCloseDialogTitle" xml:space="preserve">
+    <value>Push changes before closing?</value>
+  </data>
+  <data name="PushAllBeforeCloseDialogMessage" xml:space="preserve">
+    <value>Push outgoing branch changes and unpublished tags from “{0}” before closing the app?</value>
+  </data>
+  <data name="PushBranchBeforeCloseDialogMessage" xml:space="preserve">
+    <value>Push branch “{1}” from repository “{0}” before closing the app?</value>
+  </data>
+  <data name="BranchChangedBeforeClosePush" xml:space="preserve">
+    <value>The current branch changed before the push. Review the branch and try again.</value>
   </data>
   <data name="RefreshOnWindowActivationHeaderTextBlock.Text" xml:space="preserve">
     <value>Refresh when returning to the window</value>
@@ -4746,7 +4887,7 @@ Continue only if these IdentityFile entries may be removed.</value>
     <value>Change the message of commit {0} — “{1}”? The branch history will be rewritten.</value>
   </data>
   <data name="HistoryQuickMergeWarning" xml:space="preserve">
-    <value>Combine commit {0} — “{1}” with the previous commit {2} — “{3}”? The branch history will be rewritten.</value>
+    <value>Combine commit {0} — “{1}” with the previous commit {2} — “{3}”? The combined commit will keep the previous commit’s message. The branch history will be rewritten.</value>
   </data>
   <data name="HistoryEditParentDialogTitle" xml:space="preserve">
     <value>Choose a parent</value>
@@ -4781,13 +4922,136 @@ Continue only if these IdentityFile entries may be removed.</value>
   <data name="ChangesPollIntervalHeaderTextBlock.Text" xml:space="preserve">
     <value>Changes refresh interval (seconds)</value>
   </data>
-  <data name="ChangesPollIntervalDescriptionTextBlock.Text" xml:space="preserve">
+  <data name="BackgroundChangesCheckHeader.Text" xml:space="preserve">
+    <value>Check for changes in the background</value>
+  </data>
+  <data name="BackgroundChangesCheckDescription.Text" xml:space="preserve">
     <value>Check the open working tree for changes even when the window is minimized.</value>
+  </data>
+  <data name="BackgroundChangesCheckToggle.AutomationProperties.Name" xml:space="preserve">
+    <value>Check for changes in the background</value>
   </data>
   <data name="ChangesPollIntervalNumberBox.AutomationProperties.Name" xml:space="preserve">
     <value>Changes refresh interval (seconds)</value>
   </data>
   <data name="TaskbarChangedFilesDescription" xml:space="preserve">
     <value>Changed files: {0}</value>
+  </data>
+  <data name="OpenRepositoryFolderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Open in File Explorer</value>
+  </data>
+  <data name="OpenRepositoryFolderButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Open in File Explorer</value>
+  </data>
+  <data name="OpenRepositoryFolderMenuItem.Text" xml:space="preserve">
+    <value>Open in File Explorer</value>
+  </data>
+  <data name="FindCommitButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Find commit…</value>
+  </data>
+  <data name="FindCommitButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Find commit…</value>
+  </data>
+  <data name="FindCommitMenuItem.Text" xml:space="preserve">
+    <value>Find commit…</value>
+  </data>
+  <data name="FindCommitQuery.Header" xml:space="preserve">
+    <value>Find commit</value>
+  </data>
+  <data name="FindCommitQuery.PlaceholderText" xml:space="preserve">
+    <value>SHA or commit message</value>
+  </data>
+  <data name="CopyFoundCommitHashButton.Content" xml:space="preserve">
+    <value>Copy SHA</value>
+  </data>
+  <data name="OpenFoundCommitButton.Content" xml:space="preserve">
+    <value>Open commit</value>
+  </data>
+  <data name="FindCommitProgress" xml:space="preserve">
+    <value>Searching commits…</value>
+  </data>
+  <data name="FindCommitNoResults" xml:space="preserve">
+    <value>No matching commits.</value>
+  </data>
+  <data name="FindCommitFailed" xml:space="preserve">
+    <value>Could not search commits.</value>
+  </data>
+  <data name="FindCommitHashCopied" xml:space="preserve">
+    <value>SHA copied.</value>
+  </data>
+  <data name="ChangesNavigationOperationPending" xml:space="preserve">
+    <value>A Git operation is in progress</value>
+  </data>
+  <data name="CurrentRepositoryFolderOpenFailed" xml:space="preserve">
+    <value>Could not open the current repository folder.</value>
+  </data>
+  <data name="CloseButtonText" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="QuickCommitButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Create commit…</value>
+  </data>
+  <data name="QuickCommitButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Create commit…</value>
+  </data>
+  <data name="QuickCommitMenuItem.Text" xml:space="preserve">
+    <value>Create commit…</value>
+  </data>
+  <data name="QuickCreateBranchButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Create branch…</value>
+  </data>
+  <data name="QuickCreateBranchButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Create branch…</value>
+  </data>
+  <data name="QuickCreateBranchMenuItem.Text" xml:space="preserve">
+    <value>Create branch…</value>
+  </data>
+  <data name="QuickCreateTagButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Create tag…</value>
+  </data>
+  <data name="QuickCreateTagButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Create tag…</value>
+  </data>
+  <data name="QuickCreateTagMenuItem.Text" xml:space="preserve">
+    <value>Create tag…</value>
+  </data>
+  <data name="QuickSynchronizeButtonLabel" xml:space="preserve">
+    <value>Synchronize</value>
+  </data>
+  <data name="QuickSynchronizationCountsDescription" xml:space="preserve">
+    <value>Changes ({0:N0} incoming, {1:N0} outgoing). Current branch commits ({2:N0} incoming, {3:N0} outgoing). Remote tags ({4:N0} incoming, {5:N0} outgoing).</value>
+  </data>
+  <data name="StagedChangeBadgeTextBlock.Text" xml:space="preserve">
+    <value>staged</value>
+  </data>
+  <data name="QuickSynchronizeMenuItem.Text" xml:space="preserve">
+    <value>Synchronize</value>
+  </data>
+  <data name="QuickSynchronizeRequiresBranch" xml:space="preserve">
+    <value>Check out a branch before synchronizing.</value>
+  </data>
+  <data name="NavigationQuickActionsLabel.Text" xml:space="preserve">
+    <value>Show quick action buttons in navigation menu</value>
+  </data>
+  <data name="TagMessageLabel.Text" xml:space="preserve">
+    <value>Tag message</value>
+  </data>
+  <data name="FileModeHeaderTextBlock.Text" xml:space="preserve">
+    <value>Track file permissions</value>
+  </data>
+  <data name="FileModeNotSetOption" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="FileModeComboBox.AutomationProperties.Name" xml:space="preserve">
+    <value>Track executable permissions (core.filemode)</value>
+  </data>
+  <data name="FileModeDescriptionTextBlock.Text" xml:space="preserve">
+    <value>Track changes to file executable permissions (core.filemode). Not set removes the setting at this configuration scope.</value>
+  </data>
+  <data name="FileModeTrueOption" xml:space="preserve">
+    <value>true</value>
+  </data>
+  <data name="FileModeFalseOption" xml:space="preserve">
+    <value>false</value>
   </data>
 </root>

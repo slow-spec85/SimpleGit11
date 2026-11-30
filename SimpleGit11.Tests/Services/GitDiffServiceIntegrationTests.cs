@@ -23,7 +23,7 @@ public sealed class GitDiffServiceIntegrationTests
         await repository.CommitAllAsync();
         repository.WriteFile("file.txt", "before\r\nnew value\r\nafter\r\n");
 
-        SettingsService settingsService = new(new InMemoryLocalSettingsStore());
+        SettingsService settingsService = CreateSettingsService();
         GitDiffService service = new(settingsService);
         GitChangedFile changedFile = new(
             "file.txt",
@@ -45,7 +45,7 @@ public sealed class GitDiffServiceIntegrationTests
     {
         await using TemporaryGitRepository repository =
             await TemporaryGitRepository.CreateAsync();
-        SettingsService settingsService = new(new InMemoryLocalSettingsStore());
+        SettingsService settingsService = CreateSettingsService();
         GitDiffService service = new(settingsService);
         GitCommit missingCommit = new(
             "0000000000000000000000000000000000000000",
@@ -81,7 +81,7 @@ public sealed class GitDiffServiceIntegrationTests
 
         GitStatusSnapshot status = await new GitStatusService().GetStatusAsync(repository.Repository);
         GitChangedFile[] files = [.. status.StagedChanges, .. status.UnstagedChanges];
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         IReadOnlyList<GitFileSearchResult> full = await service.SearchFilesAsync(
             repository.Repository, null, files, "index value", false, CancellationToken.None);
         IReadOnlyList<GitFileSearchResult> diff = await service.SearchFilesAsync(
@@ -123,7 +123,7 @@ public sealed class GitDiffServiceIntegrationTests
         GitHistoryService history = new();
         GitCommit commit = await history.GetLastCommitAsync(repository.Repository);
         IReadOnlyList<GitChangedFile> files = await history.GetChangedFilesAsync(repository.Repository, commit);
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         GitFileSearchResult selectedCommitResult = (await service.SearchFilesAsync(
             repository.Repository, commit, files, query, changedLinesOnly, CancellationToken.None)).Single();
         GitFileSearchResult historyResult = (await service.SearchHistoryAsync(
@@ -162,7 +162,7 @@ public sealed class GitDiffServiceIntegrationTests
         await repository.CommitAllAsync("outside current branch");
         await repository.RunGitAsync("switch", "main");
 
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         IReadOnlyList<GitFileSearchResult> full = await service.SearchHistoryAsync(
             repository.Repository, "token [x]", false, CancellationToken.None);
         IReadOnlyList<GitFileSearchResult> diff = await service.SearchHistoryAsync(
@@ -197,7 +197,7 @@ public sealed class GitDiffServiceIntegrationTests
         repository.WriteFile("main.txt", "needle\n");
         await repository.CommitAllAsync("main change");
 
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         IReadOnlyList<GitFileSearchResult> results = await service.SearchHistoryAsync(
             repository.Repository, "needle", changedLinesOnly, CancellationToken.None, reference);
 
@@ -215,7 +215,7 @@ public sealed class GitDiffServiceIntegrationTests
         await repository.RunGitAsync("mv", "--", "old.txt", "renamed [file].txt");
         await repository.CommitAllAsync("rename");
 
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         IReadOnlyList<GitFileSearchResult> full = await service.SearchHistoryAsync(
             repository.Repository, "needle", false, CancellationToken.None);
         IReadOnlyList<GitFileSearchResult> diff = await service.SearchHistoryAsync(
@@ -245,7 +245,7 @@ public sealed class GitDiffServiceIntegrationTests
         await repository.CommitAllAsync("main change");
         await repository.RunGitAsync("merge", "--no-ff", "topic", "-m", "merge topic");
 
-        GitDiffService service = new(new SettingsService(new InMemoryLocalSettingsStore()));
+        GitDiffService service = new(CreateSettingsService());
         IReadOnlyList<GitFileSearchResult> results = await service.SearchHistoryAsync(
             repository.Repository, "feature text", true, CancellationToken.None);
 
@@ -256,6 +256,9 @@ public sealed class GitDiffServiceIntegrationTests
         Assert.AreEqual("feature.txt", mergeFiles.Single().Path);
         Assert.AreEqual(1, mergeFiles.Single().Stat.AddedLines);
     }
+
+    private static SettingsService CreateSettingsService() =>
+        new(new InMemoryLocalSettingsStore(), new TestExecutionContextService(new InMemoryRepositoryFileSystem(), isLocal: true));
 
     private sealed class InMemoryLocalSettingsStore : ILocalSettingsStore
     {

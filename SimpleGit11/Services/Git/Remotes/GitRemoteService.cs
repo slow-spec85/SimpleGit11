@@ -25,19 +25,22 @@ public sealed class GitRemoteService : IGitRemoteService
     private readonly IGitCommandRunner _commandRunner;
     private readonly IExecutionContextService? _executionContextService;
     private readonly IOpenSshService? _openSshService;
+    private readonly IGitWorktreeService _worktreeService;
 
     public GitRemoteService(
         IGitTagService tagService,
         IGitConfigService gitConfigService,
         IGitCommandRunner? commandRunner = null,
         IExecutionContextService? executionContextService = null,
-        IOpenSshService? openSshService = null)
+        IOpenSshService? openSshService = null,
+        IGitWorktreeService? worktreeService = null)
     {
         _tagService = tagService;
         _gitConfigService = gitConfigService;
         _commandRunner = commandRunner ?? new GitCommandRunner();
         _executionContextService = executionContextService;
         _openSshService = openSshService;
+        _worktreeService = worktreeService ?? new GitWorktreeService(_commandRunner, executionContextService);
     }
 
     public async Task<IReadOnlyList<GitRemote>> GetRemotesAsync(
@@ -60,7 +63,8 @@ public sealed class GitRemoteService : IGitRemoteService
     {
         IReadOnlyList<LocalBranchReference> localBranches = await GetLocalBranchReferencesAsync(
             repository,
-            cancellationToken);
+            cancellationToken,
+            includeWorktreePaths: false);
         LocalBranchReference? currentBranch = localBranches.FirstOrDefault(branch => branch.IsCurrent);
         if (currentBranch is null)
         {
@@ -230,22 +234,13 @@ public sealed class GitRemoteService : IGitRemoteService
         cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<GitTag> localTags = await _tagService.GetLocalTagsAsync(repository);
         IReadOnlyList<GitTag> remoteTags = await GetRemoteTagsAsync(repository, remote, cancellationToken);
-        IReadOnlyDictionary<string, GitTag> remoteTagsByName = remoteTags
-            .ToDictionary(tag => tag.RemoteTagName, StringComparer.Ordinal);
-        IReadOnlyList<TagSynchronizationItem> tags = CreateTagSynchronizationItems(
-            localTags,
-            remoteTagsByName.ToDictionary(
-                item => item.Key,
-                item => (item.Value.ReferenceObjectHash, item.Value.ObjectHash),
-                StringComparer.Ordinal));
-
-        return new SynchronizationSnapshot(remote, branches, tags);
+        return CreateSynchronizationSnapshot(remote, branches, localTags, CreateRemoteTagReferences(remoteTags));
     }
 
     public async Task<SynchronizationSnapshot> GetLocalSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote remote,
-        IReadOnlyList<TagSynchronizationItem> knownTags,
+        SynchronizationSnapshot? knownSnapshot = null,
         CancellationToken cancellationToken = default)
     {
         IReadOnlyList<LocalBranchReference> localBranches = await GetLocalBranchReferencesAsync(
@@ -267,21 +262,14 @@ public sealed class GitRemoteService : IGitRemoteService
 
         cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<GitTag> localTags = await _tagService.GetLocalTagsAsync(repository);
-        IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)> knownRemoteTags = knownTags
-            .Where(tag => tag.IsPublishedToRemote)
-            .ToDictionary(
-                tag => tag.Name,
-                tag => (tag.RemoteReferenceObjectHash, tag.RemoteObjectHash),
-                StringComparer.Ordinal);
-        IReadOnlyList<TagSynchronizationItem> tags = CreateTagSynchronizationItems(localTags, knownRemoteTags);
-
-        return new SynchronizationSnapshot(remote, branches, tags);
+        return CreateSynchronizationSnapshot(remote, branches, localTags, knownSnapshot?.RemoteTagReferences);
     }
 
     public async Task<SynchronizationSnapshot> GetConfiguredSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, string>? fetchedTagReferences = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Task<IReadOnlyList<BranchSynchronizationItem>> branchesTask =
@@ -290,31 +278,57 @@ public sealed class GitRemoteService : IGitRemoteService
                 defaultRemote,
                 cancellationToken);
         Task<IReadOnlyList<GitTag>> localTagsTask = _tagService.GetLocalTagsAsync(repository);
-        Task<IReadOnlyList<GitTag>> remoteTagsTask = GetRemoteTagsAsync(
+        Task<IReadOnlyList<GitTag>> remoteTagsTask = GetSynchronizationRemoteTagsAsync(
             repository,
             defaultRemote,
+            fetchedTagReferences,
             cancellationToken);
         await Task.WhenAll(branchesTask, localTagsTask, remoteTagsTask);
 
         IReadOnlyList<BranchSynchronizationItem> branches = await branchesTask;
         IReadOnlyList<GitTag> localTags = await localTagsTask;
         IReadOnlyList<GitTag> remoteTags = await remoteTagsTask;
-        IReadOnlyDictionary<string, GitTag> remoteTagsByName = remoteTags
-            .ToDictionary(tag => tag.RemoteTagName, StringComparer.Ordinal);
-        IReadOnlyList<TagSynchronizationItem> tags = CreateTagSynchronizationItems(
-            localTags,
-            remoteTagsByName.ToDictionary(
-                item => item.Key,
-                item => (item.Value.ReferenceObjectHash, item.Value.ObjectHash),
-                StringComparer.Ordinal));
+        return CreateSynchronizationSnapshot(defaultRemote, branches, localTags, CreateRemoteTagReferences(remoteTags));
+    }
 
-        return new SynchronizationSnapshot(defaultRemote, branches, tags);
+    private async Task<IReadOnlyList<GitTag>> GetSynchronizationRemoteTagsAsync(
+        RepositoryInfo repository,
+        GitRemote remote,
+        IReadOnlyDictionary<string, string>? fetchedTagReferences,
+        CancellationToken cancellationToken)
+    {
+        if (fetchedTagReferences is { Count: 0 })
+        {
+            return [];
+        }
+
+        if (fetchedTagReferences is not null)
+        {
+            GitCommandResult refs = await _commandRunner.RunAsync(
+                repository.Path,
+                ["show-ref", "--tags", "--dereference"],
+                new GitCommandOptions(ThrowOnError: false),
+                cancellationToken);
+            if (refs.IsSuccess)
+            {
+                IReadOnlyList<GitTag> matchingTags = ParseRemoteTags(refs.StandardOutput, remote)
+                    .Where(tag => fetchedTagReferences.TryGetValue(tag.RemoteTagName, out string? hash)
+                        && string.Equals(hash, tag.ReferenceObjectHash, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (matchingTags.Count == fetchedTagReferences.Count)
+                {
+                    return matchingTags;
+                }
+            }
+        }
+
+        return await GetRemoteTagsAsync(repository, remote, cancellationToken);
     }
 
     public async Task<SynchronizationSnapshot> GetLocalConfiguredSynchronizationSnapshotAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        IReadOnlyList<TagSynchronizationItem> knownTags,
+        SynchronizationSnapshot? knownSnapshot = null,
         CancellationToken cancellationToken = default)
     {
         IReadOnlyList<BranchSynchronizationItem> branches =
@@ -325,30 +339,14 @@ public sealed class GitRemoteService : IGitRemoteService
 
         cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<GitTag> localTags = await _tagService.GetLocalTagsAsync(repository);
-        IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)> knownRemoteTags = knownTags
-            .Where(tag => tag.IsPublishedToRemote)
-            .ToDictionary(
-                tag => tag.Name,
-                tag => (tag.RemoteReferenceObjectHash, tag.RemoteObjectHash),
-                StringComparer.Ordinal);
-        IReadOnlyList<TagSynchronizationItem> tags = CreateTagSynchronizationItems(localTags, knownRemoteTags);
-
-        return new SynchronizationSnapshot(defaultRemote, branches, tags);
+        return CreateSynchronizationSnapshot(defaultRemote, branches, localTags, knownSnapshot?.RemoteTagReferences);
     }
 
     public async Task<DateTimeOffset?> GetLastFetchTimeAsync(
         RepositoryInfo repository,
         CancellationToken cancellationToken = default)
     {
-        GitRemoteOperationResult result = await RunGitAsync(
-            repository,
-            false,
-            cancellationToken,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "FETCH_HEAD");
-        string fetchHeadPath = result.Output.Trim();
+        string fetchHeadPath = await GetFetchHeadPathAsync(repository, cancellationToken);
         if (string.IsNullOrWhiteSpace(fetchHeadPath))
         {
             return null;
@@ -369,6 +367,13 @@ public sealed class GitRemoteService : IGitRemoteService
         return File.Exists(fetchHeadPath)
             ? new DateTimeOffset(File.GetLastWriteTimeUtc(fetchHeadPath), TimeSpan.Zero).ToLocalTime()
             : null;
+    }
+
+    private async Task<string> GetFetchHeadPathAsync(RepositoryInfo repository, CancellationToken cancellationToken)
+    {
+        GitRemoteOperationResult result = await RunGitAsync(
+            repository, false, cancellationToken, "rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD");
+        return result.Output.Trim();
     }
 
     public async Task<GitRemoteOperationResult> FetchAsync(
@@ -395,34 +400,105 @@ public sealed class GitRemoteService : IGitRemoteService
             cancellationToken);
     }
 
-    public async Task<GitRemoteOperationResult> FetchSynchronizationRemotesAsync(
+    public async Task<(GitRemoteOperationResult Result, IReadOnlyDictionary<string, string>? TagReferences)> FetchSynchronizationRemotesAsync(
         RepositoryInfo repository,
         GitRemote defaultRemote,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool captureTagReferences = false)
     {
         IReadOnlySet<string> remoteNames = await GetSynchronizationRemoteNamesAsync(
             repository,
             defaultRemote,
             cancellationToken);
         List<string> outputs = [];
+        IReadOnlyDictionary<string, string>? tagReferences = null;
         foreach (string remoteName in remoteNames
             .OrderByDescending(name => string.Equals(name, defaultRemote.Name, StringComparison.Ordinal))
             .ThenBy(name => name, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            bool isDefaultRemote = string.Equals(remoteName, defaultRemote.Name, StringComparison.Ordinal);
             GitRemoteOperationResult result = await FetchRemoteAsync(
                 repository,
                 remoteName,
-                fetchTags: string.Equals(remoteName, defaultRemote.Name, StringComparison.Ordinal),
+                fetchTags: isDefaultRemote,
                 cancellationToken);
+            if (isDefaultRemote && captureTagReferences)
+            {
+                tagReferences = await TryReadFetchedTagReferencesAsync(repository, remoteName, cancellationToken);
+            }
             if (!string.IsNullOrWhiteSpace(result.Output))
             {
                 outputs.Add(result.Output.Trim());
             }
         }
 
-        return new GitRemoteOperationResult(
-            string.Join(Environment.NewLine + Environment.NewLine, outputs));
+        return (new GitRemoteOperationResult(string.Join(Environment.NewLine + Environment.NewLine, outputs)), tagReferences);
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>?> TryReadFetchedTagReferencesAsync(
+        RepositoryInfo repository,
+        string remoteName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string path = await GetFetchHeadPathAsync(repository, cancellationToken);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+
+            UTF8Encoding encoding = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            string content = _executionContextService is { } contexts
+                ? encoding.GetString(await contexts.Current.Runtime.Files.ReadAllBytesAsync(path, cancellationToken))
+                : await File.ReadAllTextAsync(Path.GetFullPath(path, repository.Path), encoding, cancellationToken);
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return null;
+            }
+
+            // Negative refspecs can hide published tags from FETCH_HEAD.
+            GitCommandResult refspecs = await _commandRunner.RunAsync(
+                repository.Path,
+                ["config", "--get-all", $"remote.{remoteName}.fetch"],
+                new GitCommandOptions(ThrowOnError: false),
+                cancellationToken);
+            if (refspecs.ExitCode is not (0 or 1)
+                || refspecs.StandardOutput.Split('\n').Any(line => line.StartsWith('^')))
+            {
+                return null;
+            }
+
+            const string tagPrefix = "tag '";
+            Dictionary<string, string> tags = new(StringComparer.Ordinal);
+            foreach (string line in content.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] fields = line.Split('\t', 3);
+                if (fields.Length != 3 || fields[0].Length is not (40 or 64) || !fields[0].All(Uri.IsHexDigit))
+                {
+                    return null;
+                }
+
+                if (!fields[2].StartsWith(tagPrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                int nameEnd = fields[2].IndexOf("' of ", tagPrefix.Length, StringComparison.Ordinal);
+                if (nameEnd <= tagPrefix.Length || !tags.TryAdd(fields[2][tagPrefix.Length..nameEnd], fields[0]))
+                {
+                    return null;
+                }
+            }
+
+            return tags;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Debug.WriteLine(exception);
+            return null;
+        }
     }
 
     private async Task<GitRemoteOperationResult> FetchRemoteAsync(
@@ -738,15 +814,34 @@ public sealed class GitRemoteService : IGitRemoteService
 
     private async Task<IReadOnlyList<LocalBranchReference>> GetLocalBranchReferencesAsync(
         RepositoryInfo repository,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeWorktreePaths = true)
     {
-        GitRemoteOperationResult output = await RunGitAsync(
-            repository,
-            false,
-            cancellationToken,
-            "for-each-ref",
-            "refs/heads",
-            $"--format=%(refname:short){UnitSeparator}%(HEAD){UnitSeparator}%(upstream:short){UnitSeparator}%(upstream:remotename){UnitSeparator}%(upstream:trackshort){UnitSeparator}%(push:remotename){UnitSeparator}%(push:short){UnitSeparator}%(push:trackshort){UnitSeparator}%(worktreepath)");
+        string format = $"--format=%(refname:short){UnitSeparator}%(HEAD){UnitSeparator}%(upstream:short){UnitSeparator}%(upstream:remotename){UnitSeparator}%(upstream:trackshort){UnitSeparator}%(push:remotename){UnitSeparator}%(push:short){UnitSeparator}%(push:trackshort)";
+        Dictionary<string, string> worktreePaths = new(StringComparer.Ordinal);
+        GitRemoteOperationResult output;
+        try
+        {
+            output = await ReadReferencesAsync(includeWorktreePaths
+                ? $"{format}{UnitSeparator}%(worktreepath)"
+                : format);
+        }
+        catch (GitRemoteOperationException exception) when (includeWorktreePaths
+            && exception.ExitCode == 128
+            && exception.Message.Contains("worktreepath", StringComparison.Ordinal))
+        {
+            output = await ReadReferencesAsync(format);
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<GitWorktree> worktrees = await _worktreeService.GetWorktreesAsync(repository);
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (GitWorktree worktree in worktrees)
+            {
+                if (!worktree.IsBare && !worktree.IsDetached && worktree.BranchName.Length > 0)
+                {
+                    worktreePaths.TryAdd(worktree.BranchName, worktree.Path);
+                }
+            }
+        }
 
         List<LocalBranchReference> branches = [];
         foreach (string rawLine in output.Output.Split('\n'))
@@ -772,10 +867,15 @@ public sealed class GitRemoteService : IGitRemoteService
                 fields.Length > 5 ? fields[5] : "",
                 fields.Length > 6 ? fields[6] : "",
                 fields.Length > 7 ? fields[7] : "",
-                fields.Length > 8 ? fields[8] : ""));
+                fields.Length > 8 ? fields[8] : worktreePaths.GetValueOrDefault(fields[0], "")));
         }
 
         return branches;
+
+        Task<GitRemoteOperationResult> ReadReferencesAsync(string referenceFormat)
+        {
+            return RunGitAsync(repository, false, cancellationToken, "for-each-ref", "refs/heads", referenceFormat);
+        }
     }
 
     private async Task<IReadOnlySet<string>> GetRemoteTrackingBranchesAsync(
@@ -903,6 +1003,13 @@ public sealed class GitRemoteService : IGitRemoteService
                 isPublishedToPushRemote,
                 pushCounts.AheadCount,
                 pushCounts.BehindCount);
+
+            if (localBranch.IsCurrent && !isPublishedToPushRemote)
+            {
+                GitRemoteOperationResult result = await RunGitAsync(repository, false, cancellationToken,
+                    "rev-list", "--count", localHash, "--not", $"--remotes={selection.PushRemoteName}");
+                pushCounts.AheadCount = int.Parse(result.Output.Trim(), CultureInfo.InvariantCulture);
+            }
 
             branches.Add(new BranchSynchronizationItem(
                 localBranch.Name,
@@ -1635,23 +1742,28 @@ public sealed class GitRemoteService : IGitRemoteService
         }
     }
 
-    private static IReadOnlyList<TagSynchronizationItem> CreateTagSynchronizationItems(
+    private static Dictionary<string, (string ReferenceObjectHash, string ObjectHash)> CreateRemoteTagReferences(
+        IReadOnlyList<GitTag> tags) => tags.ToDictionary(tag => tag.RemoteTagName,
+            tag => (tag.ReferenceObjectHash, tag.ObjectHash), StringComparer.Ordinal);
+
+    private static SynchronizationSnapshot CreateSynchronizationSnapshot(
+        GitRemote remote,
+        IReadOnlyList<BranchSynchronizationItem> branches,
         IReadOnlyList<GitTag> localTags,
-        IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)> remoteTags)
+        IReadOnlyDictionary<string, (string ReferenceObjectHash, string ObjectHash)>? remoteTags)
     {
         List<TagSynchronizationItem> tags = [];
         foreach (GitTag localTag in localTags)
         {
-            remoteTags.TryGetValue(
-                localTag.Name,
-                out (string ReferenceObjectHash, string ObjectHash) remoteTag);
+            (string ReferenceObjectHash, string ObjectHash) remoteTag = default;
+            remoteTags?.TryGetValue(localTag.Name, out remoteTag);
             tags.Add(new TagSynchronizationItem(
                 localTag,
                 remoteTag.ReferenceObjectHash ?? "",
                 remoteTag.ObjectHash ?? ""));
         }
 
-        return tags;
+        return new SynchronizationSnapshot(remote, branches, tags, remoteTags);
     }
 
     private static DateTimeOffset? ParseDate(string value)

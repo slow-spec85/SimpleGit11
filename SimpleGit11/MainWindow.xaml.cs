@@ -71,14 +71,16 @@ public sealed partial class MainWindow : Window
         AutomaticRefreshCooldown);
     private readonly SemaphoreSlim _pageRefreshSemaphore = new(1, 1);
     private bool _allowClose;
-    private bool _isCloseDialogOpen;
+    private bool _isCloseInProgress;
     private bool _isRefreshingCurrentPage;
     private bool _isChangingExecutionContext;
     private bool _isSynchronizingNavigationSelection;
     private long _latestPageRefreshRequest;
     private long? _lastChangesPoll;
     private CancellationTokenSource? _changesPollCancellation;
+    private CancellationTokenSource? _findCommitCancellation;
     private int _changedFileCount;
+    private string? _changesWarning;
     private bool _isClosed;
 
     public MainWindowViewModel ViewModel { get; }
@@ -86,6 +88,8 @@ public sealed partial class MainWindow : Window
     public RepositoryViewModel RepositoryViewModel { get; }
 
     public BranchesViewModel BranchesViewModel { get; }
+    public ChangesViewModel ChangesViewModel { get; }
+    public SynchronizationViewModel SynchronizationViewModel { get; }
 
     public MainWindow(
         MainWindowViewModel viewModel,
@@ -110,7 +114,16 @@ public sealed partial class MainWindow : Window
         _gitOperationQueue = gitOperationQueue;
         RepositoryViewModel = App.GetService<RepositoryViewModel>();
         BranchesViewModel = App.GetService<BranchesViewModel>();
+        ChangesViewModel = App.GetService<ChangesViewModel>();
+        SynchronizationViewModel = App.GetService<SynchronizationViewModel>();
         InitializeComponent();
+        SetNavigationItemLabel(RepositoryNavigationItem, RepositoryNavigationLabel.Text);
+        SetNavigationItemLabel(ChangesNavigationItem, ChangesNavigationLabel.Text);
+        SetNavigationItemLabel(HistoryNavigationItem, HistoryNavigationLabel.Text);
+        SetNavigationItemLabel(BranchesNavigationItem, BranchesNavigationLabel.Text);
+        SynchronizationViewModel.InitializeDispatcherQueue(DispatcherQueue);
+        SynchronizationViewModel.PropertyChanged += SynchronizationViewModel_PropertyChanged;
+        UpdateSynchronizationNavigationDescription();
         _pluginMenuHost = new PluginMenuHost(
             ShellNavigation, menuContributions, asyncCommandExecutor, exceptionHandler);
         Closed += MainWindow_Closed;
@@ -122,6 +135,7 @@ public sealed partial class MainWindow : Window
         ConfigureTitleBar();
         _taskbarChangesBadge = new(WinRT.Interop.WindowNative.GetWindowHandle(this),
             count => string.Format(_localizationService.GetString("TaskbarChangedFilesDescription"), count));
+        ChangesViewModel.StatusRefreshed += ChangesViewModel_StatusRefreshed;
         _changesTimer = DispatcherQueue.CreateTimer();
         _changesTimer.Interval = TimeSpan.FromSeconds(1);
         _changesTimer.Tick += ChangesTimer_Tick;
@@ -133,9 +147,10 @@ public sealed partial class MainWindow : Window
         UpdateRecentRepositoriesMaxHeight(Bounds.Height);
         RootLayout.ActualThemeChanged += RootLayout_ActualThemeChanged;
         ShellNavigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnPaneOpenChanged);
-        UpdatePaneFooterVisibility();
+        UpdateNavigationPaneVisibility();
         ViewModel.PropertyChanged += ViewModel_PropertyChanged;
         ViewModel.NavigationRequested += ViewModel_NavigationRequested;
+        ViewModel.OpeningSynchronizationRequested += ViewModel_OpeningSynchronizationRequested;
         Activated += MainWindow_Activated;
         NavigateToTopLevelPage(typeof(RepositoryPage));
     }
@@ -147,8 +162,13 @@ public sealed partial class MainWindow : Window
         _changesTimer.Tick -= ChangesTimer_Tick;
         _gitOperationQueue.WorkingTreeMayHaveChanged -= GitOperationQueue_WorkingTreeMayHaveChanged;
         _changesPollCancellation?.Cancel();
+        _findCommitCancellation?.Cancel();
         _taskbarChangesBadge.Dispose();
+        ChangesViewModel.StatusRefreshed -= ChangesViewModel_StatusRefreshed;
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        ViewModel.NavigationRequested -= ViewModel_NavigationRequested;
+        ViewModel.OpeningSynchronizationRequested -= ViewModel_OpeningSynchronizationRequested;
+        SynchronizationViewModel.PropertyChanged -= SynchronizationViewModel_PropertyChanged;
         _executionContextService.CurrentChanged -= ExecutionContextService_CurrentChanged;
         _executionContextCoordinator.Dispose();
         _pluginMenuHost.Dispose();
@@ -180,7 +200,10 @@ public sealed partial class MainWindow : Window
     private async void ChangesTimer_Tick(DispatcherQueueTimer sender, object args)
     {
         _taskbarChangesBadge.Refresh();
-        await PollChangesAsync();
+        if (_settingsService.Current.CheckForChangesInBackground)
+        {
+            await PollChangesAsync();
+        }
     }
 
     private void GitOperationQueue_WorkingTreeMayHaveChanged(object? sender, EventArgs args)
@@ -191,7 +214,25 @@ public sealed partial class MainWindow : Window
             _lastChangesPoll = null;
             _changesPollCancellation?.Cancel();
             _ = PollChangesAsync();
+            if (SynchronizationViewModel.Snapshot is not null)
+            {
+                _ = _asyncCommandExecutor.ExecuteAsync(SynchronizationViewModel.RefreshNavigationCountsAsync);
+            }
         });
+    }
+
+    private void ChangesViewModel_StatusRefreshed(object? sender, GitStatusSnapshot snapshot)
+    {
+        if (_isClosed) { return; }
+
+        // A pending background read must not overwrite the freshly loaded page status.
+        _changesPollCancellation?.Cancel();
+        _lastChangesPoll = Stopwatch.GetTimestamp();
+        SetChangedFileCount(snapshot.ChangedFileCount, _executionContextService.Current, ViewModel.CurrentRepository);
+        SetChangesWarning(snapshot.ConflictedChanges.Count > 0
+            ? "GitOperationConflictsTitle"
+            : ChangesViewModel.OperationState.Kind == GitOperationKind.None
+                ? null : "ChangesNavigationOperationPending");
     }
 
     private async Task PollChangesAsync()
@@ -211,11 +252,25 @@ public sealed partial class MainWindow : Window
             _lastChangesPoll = Stopwatch.GetTimestamp();
             try
             {
-                int count = await _gitService.Status.GetChangedFileCountAsync(repository, cancellation.Token);
-                if (!cancellation.IsCancellationRequested && ReferenceEquals(ViewModel.CurrentRepository, repository)
-                    && _executionContextService.Current == context)
+                (int count, bool hasConflicts) =
+                    await _gitService.Status.GetWorkingTreeSummaryAsync(repository, cancellation.Token);
+                if (IsCurrentPoll())
                 {
                     SetChangedFileCount(count, context, repository);
+                    if (hasConflicts)
+                    {
+                        SetChangesWarning("GitOperationConflictsTitle");
+                    }
+                    else
+                    {
+                        GitOperationState operation = await _gitService.Status.GetOperationStateAsync(
+                            repository, cancellation.Token);
+                        if (IsCurrentPoll())
+                        {
+                            SetChangesWarning(operation.Kind == GitOperationKind.None
+                                ? null : "ChangesNavigationOperationPending");
+                        }
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -229,6 +284,10 @@ public sealed partial class MainWindow : Window
             {
                 _changesPollCancellation = null;
             }
+
+            bool IsCurrentPoll() => !cancellation.IsCancellationRequested
+                && ReferenceEquals(ViewModel.CurrentRepository, repository)
+                && _executionContextService.Current == context;
         }
         while (_lastChangesPoll is null);
     }
@@ -241,16 +300,87 @@ public sealed partial class MainWindow : Window
         }
 
         _changedFileCount = count;
-        ChangesNavigationItem.InfoBadge = count == 0 ? null : new InfoBadge { Value = count };
-        AutomationProperties.SetName(ChangesNavigationItem, count == 0
-            ? (ChangesNavigationItem.Content?.ToString() ?? "")
-            : $"{ChangesNavigationItem.Content} · {count}");
+        UpdateChangesNavigationIndicators();
+        UpdateChangesNavigationName();
         UpdateExecutionContextChrome(context);
         string? worktree = repository is null || count == 0 ? null
             : context.IsLocal ? $"local\0{Path.TrimEndingDirectorySeparator(repository.Path).ToUpperInvariant()}"
             : $"{context.ProviderId}\0{context.ConnectionProfileId ?? context.Id.ToString()}\0{repository.Path.TrimEnd('/')}";
         _taskbarChangesBadge.Publish(worktree, count);
         _taskbarChangesBadge.Refresh();
+    }
+
+    private void SetChangesWarning(string? resourceKey)
+    {
+        string? warning = resourceKey is null ? null : _localizationService.GetString(resourceKey);
+        if (_changesWarning == warning) { return; }
+
+        _changesWarning = warning;
+        UpdateChangesNavigationIndicators();
+        ToolTipService.SetToolTip(ChangesNavigationItem, warning ?? ChangesNavigationLabel.Text);
+        UpdateChangesNavigationName();
+    }
+
+    private void UpdateChangesNavigationIndicators()
+    {
+        bool isPaneOpen = ShellNavigation.IsPaneOpen;
+        bool hasWarning = _changesWarning is not null;
+        bool hasChanges = _changedFileCount > 0;
+        ChangesNavigationIndicators.Visibility = isPaneOpen && (hasWarning || hasChanges)
+            ? Visibility.Visible : Visibility.Collapsed;
+        ChangesNavigationWarning.Visibility = hasWarning ? Visibility.Visible : Visibility.Collapsed;
+        ChangesNavigationCount.Visibility = hasChanges ? Visibility.Visible : Visibility.Collapsed;
+        ChangesNavigationCount.Value = _changedFileCount;
+
+        ChangesNavigationItem.Icon = !isPaneOpen && hasWarning
+            ? (IconElement)RootLayout.Resources["CompactChangesWarningIcon"]
+            : ChangesNavigationIcon;
+        if (!isPaneOpen && hasChanges)
+        {
+            ChangesNavigationItem.InfoBadge ??= new InfoBadge();
+            ChangesNavigationItem.InfoBadge.Value = _changedFileCount;
+        }
+        else
+        {
+            ChangesNavigationItem.InfoBadge = null;
+        }
+    }
+
+    private void UpdateChangesNavigationName()
+    {
+        string name = ChangesNavigationLabel.Text;
+        if (_changesWarning is not null) { name += $" · {_changesWarning}"; }
+        if (_changedFileCount > 0) { name += $" · {_changedFileCount}"; }
+        AutomationProperties.SetName(ChangesNavigationItem, name);
+    }
+
+    private static void SetNavigationItemLabel(NavigationViewItem item, string label)
+    {
+        AutomationProperties.SetName(item, label);
+        ToolTipService.SetToolTip(item, label);
+    }
+
+    private void SynchronizationViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SynchronizationViewModel.QuickSynchronizationDescription))
+        {
+            UpdateSynchronizationNavigationDescription();
+        }
+    }
+
+    private void UpdateSynchronizationNavigationDescription()
+    {
+        string counts = SynchronizationViewModel.QuickSynchronizationDescription;
+        string buttonLabel = _localizationService.GetString("QuickSynchronizeButtonLabel");
+        string navigationLabel = SynchronizationNavigationLabel.Text;
+        if (counts.Length > 0)
+        {
+            buttonLabel += $"\n{counts}";
+            navigationLabel += $"\n{counts}";
+        }
+        AutomationProperties.SetName(QuickSynchronizeButton, buttonLabel);
+        ToolTipService.SetToolTip(QuickSynchronizeButton, buttonLabel);
+        SetNavigationItemLabel(SynchronizationNavigationItem, navigationLabel);
     }
 
     internal static (string TitleBarText, string WindowTitle) ResolveExecutionContextTitles(
@@ -329,44 +459,99 @@ public sealed partial class MainWindow : Window
         return RefreshCurrentPageAsync(refreshRepositoryIdentity: true);
     }
 
-    private async void AppWindow_Closing(
+    private void AppWindow_Closing(
         AppWindow sender,
         AppWindowClosingEventArgs args)
     {
-        if (_allowClose || ContentFrame.CurrentSourcePageType != typeof(CommitRangePage))
+        if (_allowClose)
+        {
+            return;
+        }
+
+        if (_isCloseInProgress)
+        {
+            args.Cancel = true;
+            return;
+        }
+
+        AppSettings settings = _settingsService.Current;
+        bool pushAll = settings.PushAllOnApplicationClose;
+        RepositoryInfo? repository = ViewModel.CurrentRepository;
+        bool shouldCheckPush = settings.PushOnApplicationClose && repository is not null
+            && (pushAll || (!repository.IsDetachedHead && !string.IsNullOrWhiteSpace(repository.CurrentBranch)));
+        bool confirmClose = ContentFrame.CurrentSourcePageType == typeof(CommitRangePage);
+        if (!shouldCheckPush && !confirmClose)
         {
             return;
         }
 
         args.Cancel = true;
-        if (_isCloseDialogOpen)
+        _isCloseInProgress = true;
+        _ = _asyncCommandExecutor.ExecuteAsync(async () =>
         {
-            return;
-        }
-
-        _isCloseDialogOpen = true;
-        try
-        {
-            ContentDialog dialog = new()
+            try
             {
-                XamlRoot = RootLayout.XamlRoot,
-                RequestedTheme = RootLayout.ActualTheme,
-                Title = _localizationService.GetString("CloseApplicationConfirmation"),
-                PrimaryButtonText = _localizationService.GetString("CloseApplicationYesButton"),
-                CloseButtonText = _localizationService.GetString("CloseApplicationNoButton"),
-                DefaultButton = ContentDialogButton.Close
-            };
+                bool close = shouldCheckPush
+                    ? await SynchronizationViewModel.ConfirmPushAndCloseAsync(
+                        repository!, pushAll, () => ConfirmPushBeforeCloseAsync(repository!, pushAll),
+                        confirmClose ? ConfirmCloseAsync : null)
+                    : await ConfirmCloseAsync();
 
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            {
-                _allowClose = true;
-                Close();
+                if (close && (!shouldCheckPush || ViewModel.CurrentRepository == repository))
+                {
+                    _allowClose = true;
+                    Close();
+                }
             }
-        }
-        finally
+            finally
+            {
+                _isCloseInProgress = false;
+            }
+        });
+    }
+
+    private async Task<bool?> ConfirmPushBeforeCloseAsync(RepositoryInfo repository, bool pushAll)
+    {
+        ContentDialog dialog = new()
         {
-            _isCloseDialogOpen = false;
-        }
+            XamlRoot = RootLayout.XamlRoot,
+            RequestedTheme = RootLayout.ActualTheme,
+            Title = _localizationService.GetString("PushBeforeCloseDialogTitle"),
+            Content = pushAll
+                ? string.Format(_localizationService.GetString("PushAllBeforeCloseDialogMessage"), repository.Name)
+                : string.Format(_localizationService.GetString("PushBranchBeforeCloseDialogMessage"),
+                    repository.Name, repository.CurrentBranch),
+            PrimaryButtonText = _localizationService.GetString("CloseApplicationYesButton"),
+            SecondaryButtonText = _localizationService.GetString("CloseApplicationNoButton"),
+            CloseButtonText = _localizationService.GetString("ConfirmationDialogCancelButton"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        return await dialog.ShowAsync() switch
+        {
+            ContentDialogResult.Primary => true,
+            ContentDialogResult.Secondary => false,
+            _ => null
+        };
+    }
+
+    private async Task<bool> ConfirmCloseAsync()
+    {
+        ContentDialog dialog = new()
+        {
+            XamlRoot = RootLayout.XamlRoot,
+            RequestedTheme = RootLayout.ActualTheme,
+            Title = _localizationService.GetString("CloseApplicationConfirmation"),
+            PrimaryButtonText = _localizationService.GetString("CloseApplicationYesButton"),
+            CloseButtonText = _localizationService.GetString("CloseApplicationNoButton"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private void ViewModel_OpeningSynchronizationRequested(object? sender, (RepositoryInfo Repository, bool Pull) request)
+    {
+        _ = _asyncCommandExecutor.ExecuteAsync(
+            () => SynchronizationViewModel.RefreshOnRepositoryOpenAsync(request.Repository, request.Pull));
     }
 
     private void ViewModel_NavigationRequested(object? sender, NavigationRequestedEventArgs e)
@@ -380,7 +565,6 @@ public sealed partial class MainWindow : Window
 
         Type pageType = GetPageType(e.Target);
         bool refreshCurrentPage = (e.Target == AppNavigationTarget.Changes && ContentFrame.Content is ChangesPage)
-            || (e.Target == AppNavigationTarget.Synchronization && ContentFrame.Content is SynchronizationPage)
             || (e.Target == AppNavigationTarget.Branches && ContentFrame.Content is BranchesPage && e.Parameter is GitCommitReference);
         NavigationViewItem? navigationItem = ShellNavigation.MenuItems
             .OfType<NavigationViewItem>()
@@ -403,23 +587,143 @@ public sealed partial class MainWindow : Window
 
     private void OnPaneOpenChanged(DependencyObject sender, DependencyProperty dp)
     {
-        UpdatePaneFooterVisibility();
+        UpdateNavigationPaneVisibility();
     }
 
-    private void UpdatePaneFooterVisibility()
+    private void UpdateNavigationPaneVisibility()
     {
-        PaneFooterContent.Visibility = ShellNavigation.IsPaneOpen
+        bool isPaneOpen = ShellNavigation.IsPaneOpen;
+        PaneFooterContent.Visibility = isPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        Visibility actionVisibility = isPaneOpen && ViewModel.ShowNavigationQuickActions
             ? Visibility.Visible
             : Visibility.Collapsed;
+        OpenRepositoryFolderButton.Visibility = actionVisibility;
+        QuickCommitButton.Visibility = actionVisibility;
+        FindCommitButton.Visibility = actionVisibility;
+        BranchQuickActions.Visibility = actionVisibility;
+        QuickSynchronizeButton.Visibility = actionVisibility;
+        UpdateChangesNavigationIndicators();
+    }
+
+    private void FindCommitMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isClosed && ViewModel.CurrentRepository is not null)
+            {
+                FindCommitFlyout.ShowAt(HistoryNavigationItem);
+            }
+        });
+    }
+
+    private void FindCommitFlyout_Opened(object sender, object e) =>
+        FindCommitQuery.Focus(FocusState.Programmatic);
+
+    private void FindCommitFlyout_Closed(object sender, object e)
+    {
+        FindCommitQuery.Text = "";
+        ResetFindCommitResults();
+    }
+
+    private void FindCommitQuery_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs e)
+    {
+        if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) { ResetFindCommitResults(); }
+    }
+
+    private void ResetFindCommitResults()
+    {
+        _findCommitCancellation?.Cancel();
+        FindCommitResults.ItemsSource = null;
+        SetFindCommitStatus("");
+    }
+
+    private void SetFindCommitStatus(string text)
+    {
+        FindCommitStatusText.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FindCommitStatusText.Text = text;
+    }
+
+    private async void FindCommitQuery_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs e)
+    {
+        ResetFindCommitResults();
+        if (ViewModel.CurrentRepository is not { } repository || string.IsNullOrWhiteSpace(e.QueryText)) { return; }
+
+        AppExecutionContext context = _executionContextService.Current;
+        using CancellationTokenSource cancellation = new();
+        _findCommitCancellation = cancellation;
+        SetFindCommitStatus(_localizationService.GetString("FindCommitProgress"));
+        try
+        {
+            IReadOnlyList<GitCommit> commits = await _gitService.History.FindCommitsAsync(
+                repository, e.QueryText, cancellation.Token);
+            if (cancellation.IsCancellationRequested || !ReferenceEquals(repository, ViewModel.CurrentRepository)
+                || _executionContextService.Current != context)
+            {
+                return;
+            }
+
+            FindCommitResults.ItemsSource = commits;
+            FindCommitResults.SelectedIndex = commits.Count > 0 ? 0 : -1;
+            SetFindCommitStatus(commits.Count == 0 ? _localizationService.GetString("FindCommitNoResults") : "");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is GitCommandException or IOException or Win32Exception)
+        {
+            Debug.WriteLine(exception);
+            if (!cancellation.IsCancellationRequested)
+            {
+                SetFindCommitStatus(_localizationService.GetString("FindCommitFailed"));
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_findCommitCancellation, cancellation)) { _findCommitCancellation = null; }
+        }
+    }
+
+    private void FindCommitResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        bool hasSelection = FindCommitResults.SelectedItem is GitCommit;
+        CopyFoundCommitHashButton.IsEnabled = hasSelection;
+        OpenFoundCommitButton.IsEnabled = hasSelection;
+    }
+
+    private void CopyFoundCommitHashButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FindCommitResults.SelectedItem is GitCommit commit)
+        {
+            App.GetService<IClipboardService>().SetText(commit.Hash);
+            SetFindCommitStatus(_localizationService.GetString("FindCommitHashCopied"));
+        }
+    }
+
+    private void OpenFoundCommitButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FindCommitResults.SelectedItem is not GitCommit commit) { return; }
+
+        FindCommitFlyout.Hide();
+        NavigateToTopLevelPage(typeof(HistoryPage));
+        ContentFrame.Navigate(typeof(CommitRangePage),
+            new CommitDiffNavigationArgs(commit.Title, commit.ShortHash, commit, ShowCommitDetails: true));
     }
 
     private async void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainWindowViewModel.ShowNavigationQuickActions))
+        {
+            UpdateNavigationPaneVisibility();
+            return;
+        }
+
         if (e.PropertyName == nameof(MainWindowViewModel.CurrentRepository))
         {
             _changesPollCancellation?.Cancel();
             _lastChangesPoll = null;
             SetChangedFileCount(0, _executionContextService.Current, null);
+            SetChangesWarning(null);
+            FindCommitFlyout.Hide();
         }
 
         if (e.PropertyName is nameof(MainWindowViewModel.CurrentRepository)
@@ -435,8 +739,18 @@ public sealed partial class MainWindow : Window
 
         if (e.PropertyName == nameof(MainWindowViewModel.CurrentRepository))
         {
+            RepositoryInfo? repository = ViewModel.CurrentRepository;
             await ViewModel.RefreshRemotesAsync();
-            await RefreshCurrentPageAsync();
+            if (repository is not null && ReferenceEquals(ViewModel.CurrentRepository, repository)
+                && !_settingsService.Current.FetchOnRepositoryOpen && ContentFrame.Content is not SynchronizationPage)
+            {
+                _ = _asyncCommandExecutor.ExecuteAsync(SynchronizationViewModel.RefreshNavigationCountsAsync);
+            }
+            if (ContentFrame.Content is not SynchronizationPage || ViewModel.CurrentRepository is null
+                || !_settingsService.Current.FetchOnRepositoryOpen)
+            {
+                await RefreshCurrentPageAsync();
+            }
         }
         else if (e.PropertyName == nameof(MainWindowViewModel.CurrentBranch)
             && ContentFrame.Content is not BranchesPage
@@ -559,6 +873,10 @@ public sealed partial class MainWindow : Window
         }
 
         ViewModel.SelectRemote(remote.Name);
+        if (ContentFrame.Content is not SynchronizationPage)
+        {
+            _ = _asyncCommandExecutor.ExecuteAsync(SynchronizationViewModel.RefreshNavigationCountsAsync);
+        }
         await RefreshCurrentPageFromSelectedRemoteAsync();
     }
 
@@ -826,6 +1144,11 @@ public sealed partial class MainWindow : Window
         UpdateBackNavigationState();
         // Returning to cached history preserves loaded pages, selection, and the diff.
         if (e.NavigationMode == NavigationMode.Back && ContentFrame.Content is HistoryPage) { return; }
+        if (e.NavigationMode == NavigationMode.New && e.SourcePageType == typeof(SynchronizationPage)
+            && e.Parameter is RepositoryInfo repository && ViewModel.CurrentRepository == repository)
+        {
+            return;
+        }
         _ = _asyncCommandExecutor.ExecuteAsync(
             () => RefreshCurrentPageAsync(refreshRepositoryIdentity: true));
     }

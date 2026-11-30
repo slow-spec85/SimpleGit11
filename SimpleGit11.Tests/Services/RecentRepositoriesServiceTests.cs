@@ -13,10 +13,10 @@ public sealed class RecentRepositoriesServiceTests
     public void Add_UsesConfiguredLimitForStoredAndLoadedRepositories()
     {
         MemorySettingsStore store = new();
-        SettingsService settings = new(store);
-        settings.SetRecentRepositoriesCount(2);
         TestExecutionContextService context = new(
             new InMemoryRepositoryFileSystem(), RepositoryPathStyle.Windows, isLocal: true);
+        SettingsService settings = new(store, context);
+        settings.SetRecentRepositoriesCount(2);
         RecentRepositoriesService service = new(store, settings, new NullDiscoveryService(), context);
 
         service.Add(new RepositoryInfo(@"D:\repos\one", "one", "main"));
@@ -102,7 +102,7 @@ public sealed class RecentRepositoriesServiceTests
     {
         TestExecutionContextService context = new(
             new InMemoryRepositoryFileSystem(), RepositoryPathStyle.Windows, isLocal: true);
-        return new RecentRepositoriesService(settings, new SettingsService(settings), new NullDiscoveryService(), context);
+        return new RecentRepositoriesService(settings, new SettingsService(settings, context), new NullDiscoveryService(), context);
     }
 
     [TestMethod]
@@ -112,7 +112,7 @@ public sealed class RecentRepositoriesServiceTests
         TestExecutionContextService context = new(
             new InMemoryRepositoryFileSystem(),
             connectionProfileId: "server-one");
-        RecentRepositoriesService service = new(settings, new SettingsService(settings), new NullDiscoveryService(), context);
+        RecentRepositoriesService service = new(settings, new SettingsService(settings, context), new NullDiscoveryService(), context);
         RepositoryInfo repository = new("/srv/repository", "repository", "main");
 
         IReadOnlyList<RepositoryInfo> repositories = service.Add(repository);
@@ -166,7 +166,7 @@ public sealed class RecentRepositoriesServiceTests
         TestExecutionContextService context = new(
             new InMemoryRepositoryFileSystem(),
             connectionProfileId: profileId);
-        return new RecentRepositoriesService(settings, new SettingsService(settings), new NullDiscoveryService(), context);
+        return new RecentRepositoriesService(settings, new SettingsService(settings, context), new NullDiscoveryService(), context);
     }
 
     private sealed class NullDiscoveryService : IGitRepositoryDiscoveryService

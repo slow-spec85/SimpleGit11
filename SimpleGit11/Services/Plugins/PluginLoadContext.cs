@@ -15,6 +15,7 @@ internal sealed class PluginLoadContext : AssemblyLoadContext
         typeof(ISimpleGitPlugin).Assembly.GetName().Name!,
         typeof(IServiceCollection).Assembly.GetName().Name!,
         typeof(IAsyncRelayCommand).Assembly.GetName().Name!,
+        "CommunityToolkit.WinUI.Controls.SettingsControls",
         // These framework types must keep their identity across the WinUI host and plugins.
         "Microsoft.WinUI",
         "WinRT.Runtime",

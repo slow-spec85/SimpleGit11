@@ -36,6 +36,8 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
     private GitChangedFile? _selectedUnstagedChange;
     private bool _suppressSelectionLoad;
 
+    public event EventHandler<GitStatusSnapshot>? StatusRefreshed;
+
     public ChangesViewModel(
         MainWindowViewModel mainWindowViewModel,
         IGitService gitService,
@@ -138,6 +140,12 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
     private Task OnOpenCommitDialogAsync() =>
         _asyncCommandExecutor.ExecuteAsync(() => OpenCommitDialogAsync(isAmend: false));
 
+    [RelayCommand(CanExecute = nameof(CanOpenQuickCommitDialog), FlowExceptionsToTaskScheduler = true)]
+    private Task OnOpenQuickCommitDialogAsync() =>
+        _asyncCommandExecutor.ExecuteAsync(() => OpenCommitDialogAsync(isAmend: false, refreshStatus: true));
+
+    private bool CanOpenQuickCommitDialog() => IsRepositoryOpen && CanRunWhenIdle();
+
     [RelayCommand(CanExecute = nameof(CanOpenAmendDialog), FlowExceptionsToTaskScheduler = true)]
     private Task OnOpenAmendDialogAsync() =>
         _asyncCommandExecutor.ExecuteAsync(() => OpenCommitDialogAsync(isAmend: true));
@@ -198,6 +206,22 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
     [RelayCommand(CanExecute = nameof(CanRunWhenIdle), FlowExceptionsToTaskScheduler = true)]
     private Task OnIgnoreChangeAsync(GitChangedFile? change) =>
         _asyncCommandExecutor.ExecuteAsync(() => IgnoreChangeAsync(change));
+
+    [RelayCommand(CanExecute = nameof(CanIgnoreFolder), FlowExceptionsToTaskScheduler = true)]
+    private Task OnIgnoreFolderAsync(ChangedFileTreeItemViewModel? folder) =>
+        _asyncCommandExecutor.ExecuteAsync(() => IgnoreFolderAsync(folder));
+
+    private bool CanIgnoreFolder(ChangedFileTreeItemViewModel? folder) =>
+        CanRunWhenIdle() && IsRepositoryOpen && HasUntrackedFilesInFolder(folder);
+
+    private bool HasUntrackedFilesInFolder(ChangedFileTreeItemViewModel? folder)
+    {
+        if (folder?.IsFolder != true) { return false; }
+
+        string prefix = folder.Path + "/";
+        return UnstagedChanges.Any(change => change.IsUntracked
+            && change.Path.Replace('\\', '/').StartsWith(prefix, StringComparison.Ordinal));
+    }
 
     [RelayCommand(CanExecute = nameof(CanRunWhenIdle), FlowExceptionsToTaskScheduler = true)]
     private Task OnToggleChangeDisplayModeAsync(GitChangedFile? change) =>
@@ -623,7 +647,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
         }, mayChangeWorkingTree: false);
     }
 
-    private async Task RefreshStatusCoreAsync(bool clearResultMessages = true)
+    private async Task<bool> RefreshStatusCoreAsync(bool clearResultMessages = true)
     {
         if (clearResultMessages)
         {
@@ -635,7 +659,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             ClearDiff(_localizationService.GetString("SelectFileToViewDiff"));
             ClearChanges();
             ShowError(_localizationService.GetString("OpenRepositoryBeforeStatus"));
-            return;
+            return false;
         }
 
         try
@@ -650,7 +674,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
                 _gitService.GetOperationStateAsync(_mainWindowViewModel.CurrentRepository);
             await Task.WhenAll(hasLocalCommitsTask, statusTask, operationStateTask);
 
-            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return false; }
             HasLocalCommits = await hasLocalCommitsTask;
             GitStatusSnapshot snapshot = await statusTask;
             OperationState = await operationStateTask;
@@ -681,6 +705,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
                 _suppressSelectionLoad = wasSelectionLoadSuppressed;
                 _isUpdatingChanges = false;
             }
+            StatusRefreshed?.Invoke(this, snapshot);
             await RefreshStashesCoreAsync();
             if (!_suppressSelectionLoad && SelectedChange is GitChangedFile current && !IsEditingFile && !ConflictEditor.IsDirty)
             {
@@ -698,6 +723,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             {
                 ShowNotification(AppNotificationSeverity.Warning, message, details);
             }
+            return true;
         }
         catch (FileNotFoundException)
         {
@@ -716,6 +742,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             IsRefreshing = false;
             UpdateCommandStates();
         }
+        return false;
     }
 
     private void ClearChanges()
@@ -1350,33 +1377,47 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             _localizationService.GetString("DiscardAllUnstagedSucceeded"));
     }
 
-    private async Task IgnoreChangeAsync(GitChangedFile? change)
+    private Task IgnoreChangeAsync(GitChangedFile? change)
     {
         if (_mainWindowViewModel.CurrentRepository is not RepositoryInfo repository
             || change is null
             || !change.IsUntracked)
         {
-            return;
+            return Task.CompletedTask;
         }
 
+        return IgnoreAsync(repository, change.Path, "IgnoreFileSucceeded", "IgnoreFileFailed",
+            () => _gitService.Ignore.AddAsync(repository, change));
+    }
+
+    private Task IgnoreFolderAsync(ChangedFileTreeItemViewModel? folder)
+    {
+        if (_mainWindowViewModel.CurrentRepository is not RepositoryInfo repository
+            || folder is null || !HasUntrackedFilesInFolder(folder))
+        {
+            return Task.CompletedTask;
+        }
+
+        return IgnoreAsync(repository, folder.Path, "IgnoreFolderSucceeded", "IgnoreFolderFailed",
+            () => _gitService.Ignore.AddDirectoryAsync(repository, folder.Path));
+    }
+
+    private async Task IgnoreAsync(
+        RepositoryInfo repository, string path, string successKey, string errorKey, Func<Task> operation)
+    {
         await RunGitOperationAsync(async () =>
         {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
+
             try
             {
                 ClearResultMessages();
-                await RunMutationAndRefreshStatusAsync(
-                    () => _gitService.Ignore.AddAsync(repository, change));
-                ShowSuccess(string.Format(
-                    _localizationService.GetString("IgnoreFileSucceeded"),
-                    change.Path));
+                await RunMutationAndRefreshStatusAsync(operation);
+                ShowSuccess(string.Format(_localizationService.GetString(successKey), path));
             }
-            catch (IOException exception)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                ShowError(_localizationService.GetString("IgnoreFileFailed"), exception.Message);
-            }
-            catch (UnauthorizedAccessException exception)
-            {
-                ShowError(_localizationService.GetString("IgnoreFileFailed"), exception.Message);
+                ShowError(_localizationService.GetString(errorKey), exception.Message);
             }
         });
     }
@@ -1547,11 +1588,32 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             _localizationService.GetString("DropAllStashesSucceeded"));
     }
 
-    private async Task OpenCommitDialogAsync(bool isAmend)
+    private async Task OpenCommitDialogAsync(bool isAmend, bool refreshStatus = false)
     {
         if (_mainWindowViewModel.CurrentRepository is not RepositoryInfo repository)
         {
             return;
+        }
+
+        if (refreshStatus)
+        {
+            if (!CanOpenQuickCommitDialog()) { return; }
+
+            bool refreshed = false;
+            await RunGitOperationAsync(async () =>
+            {
+                if (ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
+                {
+                    refreshed = await RefreshStatusCoreAsync();
+                }
+            }, mayChangeWorkingTree: false);
+            if (!refreshed || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
+            if (!CanOpenCommitDialog)
+            {
+                ShowError(_localizationService.GetString(HasConflictedChanges && !HasStagedChanges
+                    ? "ResolveConflictsBeforeContinueOperation" : "OperationInProgressMessage"));
+                return;
+            }
         }
 
         bool allowEmpty = false;
@@ -1559,8 +1621,10 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
         {
             if (!isAmend && !HasStagedChanges && HasUnstagedChanges && !HasConflictedChanges)
             {
-                await RunGitOperationAsync(() => RunMutationAndRefreshStatusAsync(
-                    () => _gitService.Staging.StageAllAsync(repository)));
+                await RunGitOperationAsync(() => ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)
+                    ? RunMutationAndRefreshStatusAsync(() => _gitService.Staging.StageAllAsync(repository))
+                    : Task.CompletedTask);
+                if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
             }
 
             if (!isAmend && !IsMergeInProgress)
@@ -1590,6 +1654,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
             return;
         }
 
+        if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
         IReadOnlyList<GitChangedFile> changedFiles = AllChanges.ToArray();
         CommitDialogRequest request = isAmend
             ? CommitDialogRequest.CreateAmend(changedFiles, !HasLocalCommits)
@@ -1599,7 +1664,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
                     OperationState.PreparedCommitMessage)
                 : CommitDialogRequest.CreateCommit(changedFiles);
         CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(request);
-        if (answer is null)
+        if (answer is null || !ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
         {
             return;
         }
@@ -1639,6 +1704,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
 
         await RunGitOperationAsync(async () =>
         {
+            if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
             try
             {
                 ClearResultMessages();
@@ -2103,7 +2169,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
                 }
             }
 
-            FileTree.Refresh(VisibleChanges);
+            FileTree.Refresh(VisibleChanges, matches.Count == AllChanges.Count ? null : AllChanges);
         }
         finally { _isUpdatingChanges = wasUpdating; }
         OnPropertyChanged(nameof(ChangedFilesTitle));
@@ -2122,6 +2188,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
         StageAllCommand.NotifyCanExecuteChanged();
         UnstageAllCommand.NotifyCanExecuteChanged();
         OpenCommitDialogCommand.NotifyCanExecuteChanged();
+        OpenQuickCommitDialogCommand.NotifyCanExecuteChanged();
         OpenAmendDialogCommand.NotifyCanExecuteChanged();
         AbortMergeCommand.NotifyCanExecuteChanged();
         ContinueOperationCommand.NotifyCanExecuteChanged();
@@ -2139,6 +2206,7 @@ public sealed partial class ChangesViewModel : AppNotificationViewModelBase,
         StageChangeCommand.NotifyCanExecuteChanged();
         UnstageChangeCommand.NotifyCanExecuteChanged();
         DiscardChangeCommand.NotifyCanExecuteChanged();
+        IgnoreFolderCommand.NotifyCanExecuteChanged();
         ToggleChangeDisplayModeCommand.NotifyCanExecuteChanged();
         ShowFullFileCommand.NotifyCanExecuteChanged();
         ShowDiffCommand.NotifyCanExecuteChanged();

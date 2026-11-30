@@ -476,7 +476,8 @@ public sealed class DialogService : IDialogService, IPluginDialogHost
     {
         EnsureWindowRegistered();
 
-        TagCreateDialogViewModel viewModel = new(commits, CreateValidationMessages());
+        TagCreateDialogViewModel viewModel = ActivatorUtilities.CreateInstance<TagCreateDialogViewModel>(
+            _serviceProvider, commits, CreateValidationMessages());
         TagCreateDialog dialog = new(viewModel)
         {
             XamlRoot = _window!.Content.XamlRoot

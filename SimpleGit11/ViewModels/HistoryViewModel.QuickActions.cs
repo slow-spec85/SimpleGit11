@@ -55,17 +55,16 @@ public sealed partial class HistoryViewModel
                 if (action == "fixup" && previous is null) { return; }
                 if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
                 string? message = null;
-                if (action != "drop")
+                if (action == "reword")
                 {
-                    string initial = previous is null ? selected.Message : previous.Message + "\n\n" + selected.Message;
-                    IReadOnlyList<GitChangedFile> files = selected.ChangedFilePaths.Concat(previous?.ChangedFilePaths ?? [])
+                    IReadOnlyList<GitChangedFile> files = selected.ChangedFilePaths
                         .Distinct().Select(path => new GitChangedFile(path, "Changed")).ToArray();
-                    CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(initial, files));
+                    CommitDialogResult? answer = await _dialogService.ShowCommitDialogAsync(CommitDialogRequest.CreateMessageEdit(selected.Message, files, [selected]));
                     message = answer?.Message?.Trim();
-                    if (string.IsNullOrWhiteSpace(message) || action == "reword" && message == selected.Message) { return; }
+                    if (string.IsNullOrWhiteSpace(message) || message == selected.Message) { return; }
                 }
                 bool published = selected.IsSynchronized == true || previous?.IsSynchronized == true;
-                if (action == "drop" || published)
+                if (action is "drop" or "fixup" || published)
                 {
                     string warning = action == "drop"
                         ? string.Format(_localizationService.GetString("HistoryQuickDeleteWarning"), selected.ShortHash, selected.Title)
@@ -162,7 +161,6 @@ public sealed partial class HistoryViewModel
         {
             int previousIndex = Find(previousHash!);
             if (previousIndex >= selectedIndex) { throw new InvalidOperationException("The previous commit does not precede the selected commit in the Git todo plan."); }
-            Reword(previousIndex, previousHash!);
             if (IsMerge(steps[selectedIndex]))
             {
                 // A merge cannot be used as a fixup patch. Replay its change

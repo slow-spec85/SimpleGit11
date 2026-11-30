@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using CommunityToolkit.Mvvm.Messaging;
 using SimpleGit11.Models;
 using SimpleGit11.Services;
+using SimpleGit11.Services.Execution;
 using SimpleGit11.Services.Git;
 using SimpleGit11.Tests.TestInfrastructure;
 using SimpleGit11.ViewModels;
@@ -145,18 +146,52 @@ public sealed class PageRefreshViewModelTests
         Assert.AreSame(previous, fixture.Repository.Worktrees.Single());
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task OpenCurrentRepositoryFolder_UsesActiveWorktreeWhenExplorerIsAvailable(bool supportsExplorer)
+    {
+        IExecutionRuntime runtime = Stub.Create<IExecutionRuntime>((method, _) => method switch
+        {
+            "get_Capabilities" => supportsExplorer
+                ? ExecutionCapabilities.LocalMachine | ExecutionCapabilities.OpenInLocalFileExplorer
+                : ExecutionCapabilities.Git,
+            _ => throw new NotSupportedException(method)
+        });
+        SimpleGit11.Services.Execution.ExecutionContext context = new(Guid.NewGuid(), 1, "test", null, runtime);
+        IExecutionContextService execution = Stub.Create<IExecutionContextService>((method, _) =>
+            method == "get_Current" ? context : null);
+        string? openedPath = null;
+        IFileExplorerService explorer = Stub.Create<IFileExplorerService>((_, args) =>
+        {
+            openedPath = (string)args![0]!;
+            return null;
+        });
+        Fixture fixture = new(execution, explorer);
+        RepositoryInfo worktree = new("C:/linked", "linked", "main", mainWorktreePath: "C:/main");
+        fixture.Window.SetCurrentRepository(worktree, []);
+
+        Assert.AreEqual(supportsExplorer, fixture.Repository.OpenCurrentRepositoryFolderCommand.CanExecute(null));
+        await fixture.Repository.OpenCurrentRepositoryFolderCommand.ExecuteAsync(null);
+        Assert.AreEqual(supportsExplorer ? worktree.Path : null, openedPath);
+
+        fixture.Window.CloseCurrentRepository();
+        Assert.IsFalse(fixture.Repository.OpenCurrentRepositoryFolderCommand.CanExecute(null));
+    }
+
     private sealed class Fixture
     {
         public GitOperationQueue Queue { get; } = new();
         public ChangesViewModel Changes { get; }
         public BranchesViewModel Branches { get; }
         public RepositoryViewModel Repository { get; }
+        public MainWindowViewModel Window { get; }
         public string HeadHash { get; set; } = "initial";
         public bool FailWorktrees { get; set; }
         public bool IncludeSecondFile { get; set; } = true;
         public bool FailStatus { get; set; }
         public string DiffText { get; set; } = "original changed text";
-        public Fixture()
+        public Fixture(IExecutionContextService? repositoryContext = null, IFileExplorerService? explorer = null)
         {
             StrongReferenceMessenger messenger = new();
             ILocalizationService strings = Stub.Create<ILocalizationService>((method, args) =>
@@ -208,20 +243,21 @@ public sealed class PageRefreshViewModelTests
                 "GetRemoteBranchesAsync" => Task.FromResult<IReadOnlyList<GitBranch>>([]),
                 _ => throw new NotSupportedException(method)
             });
-            ISettingsService settings = Stub.Create<ISettingsService>((_, _) => new AppSettings());
+            ISettingsService settings = Stub.Create<ISettingsService>((method, _) =>
+                method == "GetDefaultRemoteName" ? null : new AppSettings());
             IAsyncCommandExecutor executor = Stub.Create<IAsyncCommandExecutor>((_, args) => ((Func<Task>)args![0]!)());
             IClipboardService clipboard = Stub.Create<IClipboardService>();
-            MainWindowViewModel window = new(Stub.Create<IRecentRepositoriesService>((_, _) => Array.Empty<RepositoryInfo>()),
+            Window = new(Stub.Create<IRecentRepositoriesService>((_, _) => Array.Empty<RepositoryInfo>()),
                 strings, git, clipboard, new TestProductInfoService(), messenger, settings);
-            window.SetCurrentRepository(new(Environment.CurrentDirectory, "repo", "main"), []);
+            Window.SetCurrentRepository(new(Environment.CurrentDirectory, "repo", "main"), []);
             ConflictEditorViewModel conflict = new(null!, git, strings, messenger, executor);
             Repository = new(Stub.Create<IStoragePickerService>(), Stub.Create<IRecentRepositoriesService>(), git, strings, clipboard,
-                Stub.Create<IFileExplorerService>(), Stub.Create<IDialogService>(), window, messenger, executor,
-                new TestExecutionContextService(new InMemoryRepositoryFileSystem()),
+                explorer ?? Stub.Create<IFileExplorerService>(), Stub.Create<IDialogService>(), Window, messenger, executor,
+                repositoryContext ?? new TestExecutionContextService(new InMemoryRepositoryFileSystem()),
                 Stub.Create<IExecutionRepositoryDiscoveryService>((_, _) => Task.FromResult<RepositoryInfo?>(
                     new RepositoryInfo(Environment.CurrentDirectory, "repo", "main"))), Stub.Create<IApplicationInstanceLauncher>());
-            Changes = new(window, git, strings, clipboard, Stub.Create<IDialogService>(), settings, null!, conflict, messenger, executor);
-            Branches = new(window, null!, git, strings, clipboard, Stub.Create<IDialogService>(), messenger, executor,
+            Changes = new(Window, git, strings, clipboard, Stub.Create<IDialogService>(), settings, null!, conflict, messenger, executor);
+            Branches = new(Window, null!, git, strings, clipboard, Stub.Create<IDialogService>(), messenger, executor,
                 new TestExecutionContextService(new InMemoryRepositoryFileSystem()));
         }
     }

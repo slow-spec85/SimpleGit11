@@ -22,5 +22,5 @@ public interface IGitChangeRecoveryService
 
     Task AbortOperationAsync(RepositoryInfo repository, GitOperationKind operationKind);
 
-    Task ResetAsync(RepositoryInfo repository, GitCommit commit, string mode);
+    Task ResetAsync(RepositoryInfo repository, string commitHash, string mode);
 }

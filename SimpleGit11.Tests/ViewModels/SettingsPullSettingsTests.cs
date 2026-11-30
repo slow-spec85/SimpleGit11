@@ -15,6 +15,67 @@ namespace SimpleGit11.Tests.ViewModels;
 public sealed class SettingsPullSettingsTests
 {
     [TestMethod]
+    public void RepositorySettingsTitle_UpdatesWhenRepositoryChanges()
+    {
+        Fixture fixture = new();
+        List<string> titles = [];
+        fixture.ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SettingsViewModel.RepositorySettingsTitle))
+            {
+                titles.Add(fixture.ViewModel.RepositorySettingsTitle);
+            }
+        };
+
+        Assert.AreEqual("NoRepositoryOpen", fixture.ViewModel.RepositorySettingsTitle);
+
+        fixture.OpenRepository();
+        fixture.MainWindow.SetCurrentRepository(new RepositoryInfo(Environment.CurrentDirectory, "other", "main"), []);
+        fixture.MainWindow.CloseCurrentRepository();
+
+        CollectionAssert.AreEqual(new[] { "Repository: test", "Repository: other", "NoRepositoryOpen" }, titles);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ShowNavigationQuickActions_LoadsSavesAndNotifiesTheMainWindow(bool initialValue)
+    {
+        AppSettings settings = new() { ShowNavigationQuickActions = initialValue };
+        List<bool> writes = [];
+        ISettingsService service = ServiceStub.Create<ISettingsService>((method, args) =>
+        {
+            if (method == "get_Current") { return settings; }
+            if (method == "SetShowNavigationQuickActions")
+            {
+                settings.ShowNavigationQuickActions = (bool)args![0]!;
+                writes.Add(settings.ShowNavigationQuickActions);
+                return null;
+            }
+            throw new NotSupportedException(method);
+        });
+        Fixture fixture = new(service);
+        List<bool> updates = [];
+        fixture.MainWindow.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainWindowViewModel.ShowNavigationQuickActions))
+            {
+                updates.Add(fixture.MainWindow.ShowNavigationQuickActions);
+            }
+        };
+
+        Assert.AreEqual(initialValue, fixture.ViewModel.ShowNavigationQuickActions);
+        Assert.AreEqual(initialValue, fixture.MainWindow.ShowNavigationQuickActions);
+        Assert.IsEmpty(writes);
+
+        fixture.ViewModel.ShowNavigationQuickActions = !initialValue;
+        fixture.ViewModel.ShowNavigationQuickActions = initialValue;
+
+        CollectionAssert.AreEqual(new[] { !initialValue, initialValue }, writes);
+        CollectionAssert.AreEqual(writes, updates);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void ShowFileFolders_LoadsSavesAndUpdatesAllExistingTrees(bool initialValue)
@@ -104,32 +165,129 @@ public sealed class SettingsPullSettingsTests
     }
 
     [TestMethod]
-    public void RepositoryOpeningSettings_LoadAndSaveImmediately()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BackgroundChangesCheck_LoadsWithoutWritingAndSavesToggleImmediately(bool initialValue)
     {
-        AppSettings settings = new() { DefaultRemoteName = "upstream", FetchOnRepositoryOpen = true };
+        AppSettings settings = new() { CheckForChangesInBackground = initialValue };
+        List<bool> writes = [];
+        ISettingsService service = ServiceStub.Create<ISettingsService>((method, args) =>
+        {
+            if (method == "get_Current") { return settings; }
+            if (method == "SetCheckForChangesInBackground")
+            {
+                writes.Add((bool)args![0]!);
+                return null;
+            }
+            throw new NotSupportedException(method);
+        });
+        Fixture fixture = new(service);
+
+        Assert.AreEqual(initialValue, fixture.ViewModel.CheckForChangesInBackground);
+        Assert.IsEmpty(writes);
+
+        fixture.ViewModel.CheckForChangesInBackground = !initialValue;
+
+        CollectionAssert.AreEqual(new[] { !initialValue }, writes);
+    }
+
+    [TestMethod]
+    public void RepositoryOpeningAndClosingSettings_LoadAndSaveImmediately()
+    {
+        AppSettings settings = new()
+        {
+            FetchOnRepositoryOpen = true,
+            PullOnRepositoryOpen = true,
+            PushOnApplicationClose = true,
+            PushAllOnApplicationClose = true
+        };
         int writes = 0;
         ISettingsService service = ServiceStub.Create<ISettingsService>((method, args) =>
         {
             switch (method)
             {
                 case "get_Current": return settings;
-                case "SetDefaultRemoteName": settings.DefaultRemoteName = (string)args![0]!; break;
                 case "SetFetchOnRepositoryOpen": settings.FetchOnRepositoryOpen = (bool)args![0]!; break;
+                case "SetPullOnRepositoryOpen": settings.PullOnRepositoryOpen = (bool)args![0]!; break;
+                case "SetPushOnApplicationClose": settings.PushOnApplicationClose = (bool)args![0]!; break;
+                case "SetPushAllOnApplicationClose": settings.PushAllOnApplicationClose = (bool)args![0]!; break;
                 default: throw new NotSupportedException(method);
             }
             writes++;
             return null;
         });
         Fixture fixture = new(service);
-        Assert.AreEqual("upstream", fixture.ViewModel.DefaultRemoteName);
         Assert.IsTrue(fixture.ViewModel.FetchOnRepositoryOpen);
+        Assert.IsTrue(fixture.ViewModel.PullOnRepositoryOpen);
+        Assert.IsTrue(fixture.ViewModel.PushOnApplicationClose);
+        Assert.IsTrue(fixture.ViewModel.PushAllOnApplicationClose);
         Assert.AreEqual(0, writes);
 
-        fixture.ViewModel.DefaultRemoteName = "backup";
         fixture.ViewModel.FetchOnRepositoryOpen = false;
-        Assert.AreEqual("backup", settings.DefaultRemoteName);
+        fixture.ViewModel.PullOnRepositoryOpen = false;
+        fixture.ViewModel.PushOnApplicationClose = false;
+        fixture.ViewModel.PushAllOnApplicationClose = false;
         Assert.IsFalse(settings.FetchOnRepositoryOpen);
+        Assert.IsFalse(settings.PullOnRepositoryOpen);
+        Assert.IsFalse(settings.PushOnApplicationClose);
+        Assert.IsFalse(settings.PushAllOnApplicationClose);
+        Assert.AreEqual(4, writes);
+    }
+
+    [TestMethod]
+    public async Task DefaultRemoteOptions_FollowCurrentRepositoryAndSaveOnlyExplicitSelections()
+    {
+        RepositoryInfo first = new("C:/first", "first", "main");
+        RepositoryInfo second = new("C:/second", "second", "main");
+        Dictionary<RepositoryInfo, string?> preferences = new() { [first] = "upstream" };
+        int writes = 0;
+        ISettingsService service = ServiceStub.Create<ISettingsService>((method, args) =>
+        {
+            switch (method)
+            {
+                case "get_Current": return new AppSettings();
+                case "GetDefaultRemoteName": return preferences.GetValueOrDefault((RepositoryInfo)args![0]!);
+                case "SetDefaultRemoteName":
+                    preferences[(RepositoryInfo)args![0]!] = (string?)args[1];
+                    writes++;
+                    return null;
+                default: throw new NotSupportedException(method);
+            }
+        });
+        Fixture fixture = new(service);
+        SettingsViewModel viewModel = fixture.ViewModel;
+        Assert.AreEqual("DefaultRemoteNoneOption", viewModel.DefaultRemoteOptions.Single().DisplayName);
+        Assert.IsNull(viewModel.SelectedDefaultRemote!.Value);
+
+        fixture.Remotes = [new("origin", ".", "."), new("upstream", ".", ".")];
+        fixture.MainWindow.SetCurrentRepository(first, []);
+        await viewModel.RefreshSettingsAsync();
+        CollectionAssert.AreEqual(new string?[] { null, "origin", "upstream" },
+            viewModel.DefaultRemoteOptions.Select(option => option.Value).ToArray());
+        Assert.AreEqual("upstream", viewModel.SelectedDefaultRemote!.Value);
+        SettingsViewModel.ConfigOption previousOption = viewModel.DefaultRemoteOptions[1];
+
+        fixture.MainWindow.SetCurrentRepository(second, []);
+        Assert.IsNull(viewModel.DefaultRemoteOptions.Single().Value);
+        await viewModel.RefreshSettingsAsync();
+        Assert.AreSame(viewModel.DefaultRemoteOptions[0], viewModel.SelectedDefaultRemote);
+        viewModel.SelectedDefaultRemote = previousOption;
+        Assert.AreEqual(0, writes);
+        viewModel.SelectedDefaultRemote = viewModel.DefaultRemoteOptions[1];
+        Assert.AreEqual("origin", preferences[second]);
+        Assert.AreEqual("upstream", preferences[first]);
+        viewModel.SelectedDefaultRemote = viewModel.DefaultRemoteOptions[0];
+        Assert.IsNull(preferences[second]);
+
+        fixture.MainWindow.SetCurrentRepository(first, []);
+        fixture.Remotes = [];
+        await viewModel.RefreshSettingsAsync();
+        Assert.AreSame(viewModel.DefaultRemoteOptions.Single(), viewModel.SelectedDefaultRemote);
+        Assert.AreEqual("upstream", preferences[first]);
         Assert.AreEqual(2, writes);
+
+        fixture.MainWindow.CloseCurrentRepository();
+        Assert.IsNull(viewModel.DefaultRemoteOptions.Single().Value);
     }
 
     [TestMethod]
@@ -226,6 +384,24 @@ public sealed class SettingsPullSettingsTests
     }
 
     [TestMethod]
+    [DataRow("global")]
+    [DataRow("local")]
+    public async Task SaveFromGitTab_WritesOnlyItsOwnScope(string scope)
+    {
+        Fixture fixture = new();
+        fixture.OpenRepository();
+        await fixture.ViewModel.RefreshSettingsAsync();
+        SettingsViewModel viewModel = fixture.ViewModel;
+        viewModel.SelectedGlobalPullRebase = viewModel.GlobalPullRebaseOptions.Single(option => option.Value == "false");
+        viewModel.SelectedRepositoryPullRebase = viewModel.RepositoryPullRebaseOptions.Single(option => option.Value == "true");
+
+        await viewModel.SaveRepositorySettingsCommand.ExecuteAsync(scope);
+
+        string expectedValue = scope == "global" ? "false" : "true";
+        CollectionAssert.AreEqual(new[] { $"config --{scope} --replace-all pull.rebase {expectedValue}" }, fixture.Runner.PullWrites);
+    }
+
+    [TestMethod]
     public async Task Refresh_ClosingRepositoryDiscardsItsUnsavedPullSettings()
     {
         Fixture fixture = new();
@@ -292,18 +468,97 @@ public sealed class SettingsPullSettingsTests
         Assert.AreEqual("RepositorySettingsSaved", fixture.ViewModel.RepositorySettingsStatus);
     }
 
+    [TestMethod]
+    [DataRow("--global")]
+    [DataRow("--local")]
+    public async Task FileMode_LoadsPreservesEditsSavesAndRemovesOnlyAtSelectedScope(string scope)
+    {
+        Fixture fixture = new();
+        fixture.OpenRepository();
+        fixture.Runner.SetValue(scope, "core.filemode", "false");
+        await fixture.ViewModel.RefreshSettingsAsync();
+        SettingsViewModel viewModel = fixture.ViewModel;
+        SettingsViewModel.ConfigOption selected = scope == "--global" ? viewModel.SelectedGlobalFileMode : viewModel.SelectedRepositoryFileMode;
+        Assert.AreEqual("false", selected.Value);
+        await viewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        Assert.IsEmpty(fixture.Runner.FileModeWrites);
+
+        if (scope == "--global") { viewModel.SelectedGlobalFileMode = viewModel.FileModeOptions[1]; }
+        else { viewModel.SelectedRepositoryFileMode = viewModel.FileModeOptions[1]; }
+        await viewModel.RefreshSettingsAsync();
+        selected = scope == "--global" ? viewModel.SelectedGlobalFileMode : viewModel.SelectedRepositoryFileMode;
+        Assert.AreEqual("true", selected.Value);
+        await viewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        await viewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        CollectionAssert.AreEqual(new[] { $"config {scope} --replace-all core.filemode true" }, fixture.Runner.FileModeWrites);
+
+        if (scope == "--global") { viewModel.SelectedGlobalFileMode = viewModel.FileModeOptions[0]; }
+        else { viewModel.SelectedRepositoryFileMode = viewModel.FileModeOptions[0]; }
+        await viewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        Assert.AreEqual($"config {scope} --unset-all core.filemode", fixture.Runner.FileModeWrites[^1]);
+        fixture.Runner.SetValue(scope, "core.filemode", "false");
+        await viewModel.RefreshSettingsAsync();
+        selected = scope == "--global" ? viewModel.SelectedGlobalFileMode : viewModel.SelectedRepositoryFileMode;
+        Assert.AreEqual("false", selected.Value);
+    }
+
+    [TestMethod]
+    public async Task FileMode_FailedReadDisablesSavingAndRecoversOnRefresh()
+    {
+        Fixture fixture = new();
+        fixture.OpenRepository();
+        await fixture.ViewModel.RefreshSettingsAsync();
+        fixture.Runner.FailReadScope = "--local";
+        await fixture.ViewModel.RefreshSettingsAsync();
+        Assert.IsFalse(fixture.ViewModel.IsGlobalFileModeLoaded);
+        Assert.IsFalse(fixture.ViewModel.IsRepositoryFileModeLoaded);
+        fixture.ViewModel.SelectedRepositoryFileMode = fixture.ViewModel.FileModeOptions[1];
+        await fixture.ViewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        Assert.IsEmpty(fixture.Runner.FileModeWrites);
+        fixture.Runner.FailReadScope = null;
+        fixture.Runner.SetValue("--local", "core.filemode", "false");
+        await fixture.ViewModel.RefreshSettingsAsync();
+        Assert.IsTrue(fixture.ViewModel.IsRepositoryFileModeLoaded);
+        Assert.AreEqual("false", fixture.ViewModel.SelectedRepositoryFileMode.Value);
+    }
+
+    [TestMethod]
+    public async Task FileMode_RepositorySwitchDiscardsEditsAndClosingDisablesLocalSetting()
+    {
+        Fixture fixture = new();
+        fixture.OpenRepository();
+        await fixture.ViewModel.RefreshSettingsAsync();
+        fixture.ViewModel.SelectedRepositoryFileMode = fixture.ViewModel.FileModeOptions[1];
+        fixture.MainWindow.SetCurrentRepository(new RepositoryInfo(Environment.CurrentDirectory, "other", "main"), []);
+        await fixture.ViewModel.RefreshSettingsAsync();
+        Assert.IsNull(fixture.ViewModel.SelectedRepositoryFileMode.Value);
+        fixture.MainWindow.CloseCurrentRepository();
+        await fixture.ViewModel.RefreshSettingsAsync();
+        Assert.IsFalse(fixture.ViewModel.IsRepositoryFileModeLoaded);
+        Assert.IsTrue(fixture.ViewModel.IsGlobalFileModeLoaded);
+        await fixture.ViewModel.SaveRepositorySettingsCommand.ExecuteAsync(null);
+        Assert.IsEmpty(fixture.Runner.FileModeWrites);
+    }
+
     private sealed class Fixture
     {
         public ConfigRunner Runner { get; } = new();
         public MainWindowViewModel MainWindow { get; }
         public SettingsViewModel ViewModel { get; }
+        public IReadOnlyList<GitRemote> Remotes { get; set; } = [];
 
         public Fixture(ISettingsService? settingsService = null, IMessenger? messenger = null)
         {
             ILocalizationService localization = new TestLocalization();
             GitConfigService configuration = new(Runner);
-            IGitService git = ServiceStub.Create<IGitService>((method, _) => method == "get_Configuration"
-                ? configuration : throw new NotSupportedException(method));
+            IGitService git = ServiceStub.Create<IGitService>((method, _) => method switch
+            {
+                "get_Configuration" => configuration,
+                "GetRemotesAsync" => Task.FromResult(Remotes),
+                _ => throw new NotSupportedException(method)
+            });
+            settingsService ??= ServiceStub.Create<ISettingsService>((method, _) => method == "get_Current"
+                ? new AppSettings() : throw new NotSupportedException(method));
             messenger ??= new StrongReferenceMessenger();
             MainWindow = new MainWindowViewModel(
                 ServiceStub.Create<IRecentRepositoriesService>((method, _) => method == "Load"
@@ -313,14 +568,13 @@ public sealed class SettingsPullSettingsTests
                 ServiceStub.Create<IClipboardService>(),
                 new TestProductInfoService(),
                 messenger,
-                ServiceStub.Create<ISettingsService>((_, _) => new AppSettings()));
+                settingsService);
             ViewModel = new SettingsViewModel(
                 MainWindow,
                 ServiceStub.Create<IThemeService>((method, _) => method == "get_CurrentTheme"
                     ? AppThemeMode.System : throw new NotSupportedException(method)),
                 localization,
-                settingsService ?? ServiceStub.Create<ISettingsService>((method, _) => method == "get_Current"
-                    ? new AppSettings() : throw new NotSupportedException(method)),
+                settingsService,
                 git,
                 ServiceStub.Create<IDialogService>(),
                 new TestExecutionContextService(new InMemoryRepositoryFileSystem()),
@@ -361,6 +615,7 @@ public sealed class SettingsPullSettingsTests
     {
         private readonly Dictionary<(string Scope, string Key), string> _values = [];
         public List<string> PullWrites { get; } = [];
+        public List<string> FileModeWrites { get; } = [];
         public string? FailReadScope { get; set; }
         public string? FailWriteKey { get; set; }
 
@@ -370,7 +625,7 @@ public sealed class SettingsPullSettingsTests
             SetValue(scope, "pull.ff", fastForward);
         }
 
-        private void SetValue(string scope, string key, string? value)
+        public void SetValue(string scope, string key, string? value)
         {
             if (value is null)
                 _values.Remove((scope, key));
@@ -381,7 +636,7 @@ public sealed class SettingsPullSettingsTests
         public Task<GitCommandResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments,
             GitCommandOptions? options = null, CancellationToken cancellationToken = default)
         {
-            string? key = arguments.FirstOrDefault(argument => argument is "pull.rebase" or "pull.ff");
+            string? key = arguments.FirstOrDefault(argument => argument is "pull.rebase" or "pull.ff" or "core.filemode");
             if (key is null)
                 return Task.FromResult(new GitCommandResult(0, "", ""));
 
@@ -395,7 +650,7 @@ public sealed class SettingsPullSettingsTests
                     : new GitCommandResult(1, "", ""));
             }
 
-            PullWrites.Add(string.Join(' ', arguments));
+            (key == "core.filemode" ? FileModeWrites : PullWrites).Add(string.Join(' ', arguments));
             if (key == FailWriteKey)
                 return Task.FromResult(new GitCommandResult(4, "", "write failed"));
             SetValue(scope, key, arguments.Contains("--unset-all") ? null : arguments[^1]);
@@ -408,6 +663,8 @@ public sealed class SettingsPullSettingsTests
         public AppLanguage CurrentLanguage => AppLanguage.English;
         public void ApplyLanguage() { }
         public void SetLanguage(AppLanguage language) { }
-        public string GetString(string resourceKey) => resourceKey;
+        public string GetString(string resourceKey) => resourceKey == "RepositorySettingsTitleFormat"
+            ? "Repository: {0}"
+            : resourceKey;
     }
 }

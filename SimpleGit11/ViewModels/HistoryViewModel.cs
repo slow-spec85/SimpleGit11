@@ -501,7 +501,7 @@ public sealed partial class HistoryViewModel : CommitBrowserViewModelBase,
         }
 
         await RunDangerousOperationAsync(
-            () => _gitService.ChangeRecovery.ResetAsync(repository, commit, mode),
+            () => _gitService.ChangeRecovery.ResetAsync(repository, commit.Hash, mode),
             string.Format(_localizationService.GetString("ResetSucceeded"), mode, commit.ShortHash));
     }
 

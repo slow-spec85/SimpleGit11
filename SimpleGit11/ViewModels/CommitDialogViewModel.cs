@@ -18,6 +18,8 @@ public sealed partial class CommitDialogViewModel : ViewModelBase
     private readonly IReadOnlyList<GitChangedFile> _changedFiles;
     private readonly CommitDialogMode _mode;
 
+    private readonly CommitDialogRequest _request;
+
     public CommitDialogViewModel(
         IGitService gitService,
         ILocalizationService localizationService,
@@ -27,6 +29,7 @@ public sealed partial class CommitDialogViewModel : ViewModelBase
         _gitService = gitService;
         _localizationService = localizationService;
         _mainWindowViewModel = mainWindowViewModel;
+        _request = request;
         _mode = request.Mode;
         Message = request.InitialMessage;
         EditMessage = _mode != CommitDialogMode.Amend;
@@ -37,7 +40,13 @@ public sealed partial class CommitDialogViewModel : ViewModelBase
             .ThenBy(file => file.Path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         NoLocalCommits = request.NoLocalCommits;
+
     }
+
+    public MessageEditorRequest CreateEditorRequest() => new(
+        _mainWindowViewModel.CurrentRepository?.Path ?? "",
+        _request.GenerationKind ?? (_mode == CommitDialogMode.Amend ? MessageEditorOperation.Amend : MessageEditorOperation.Commit),
+        _request.GenerationCommits.Select(commit => commit.Hash).ToArray());
 
     public bool IsAmend => _mode == CommitDialogMode.Amend;
 
@@ -120,7 +129,7 @@ public sealed partial class CommitDialogViewModel : ViewModelBase
         {
             GitCommit commit = await _gitService.GetLastCommitAsync(
                 _mainWindowViewModel.CurrentRepository);
-            Message = commit.Message;
+            if (EditMessage && string.IsNullOrEmpty(Message)) { Message = commit.Message; }
         }
     }
 }

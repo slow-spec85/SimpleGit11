@@ -22,6 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\SimpleGit11.Extensibility\SimpleGit11.Extensibility.csproj" />
     <ProjectReference Include="..\SimpleGit11\SimpleGit11.csproj" />
+    <ProjectReference Include="..\SimpleGit11.Plugin.ChatGpt\SimpleGit11.Plugin.ChatGpt.csproj" />
+    <ProjectReference Include="..\SimpleGit11.Plugin.Ai\SimpleGit11.Plugin.Ai.csproj" />
     <ProjectReference Include="..\SimpleGit11.Plugin.Ssh\SimpleGit11.Plugin.Ssh.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="CopySshPluginFixture" AfterTargets="Build">
@@ -30,6 +32,20 @@
     </MSBuild>
     <Error Condition="'@(_SshFixture)' == ''" Text="The SSH plugin test fixture has not been built." />
     <Copy SourceFiles="@(_SshFixture)" DestinationFolder="$(TargetDir)PluginFixtures\Ssh" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyAiPluginFixture" AfterTargets="Build">
+    <MSBuild Projects="..\SimpleGit11.Plugin.Ai\SimpleGit11.Plugin.Ai.csproj" Targets="GetPluginLayoutFiles" BuildInParallel="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_AiFixture" />
+    </MSBuild>
+    <Error Condition="'@(_AiFixture)' == ''" Text="The AI plugin test fixture has not been built." />
+    <Copy SourceFiles="@(_AiFixture)" DestinationFolder="$(TargetDir)AiPluginFixtures\Ai" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyChatGptPluginFixture" AfterTargets="Build">
+    <MSBuild Projects="..\SimpleGit11.Plugin.ChatGpt\SimpleGit11.Plugin.ChatGpt.csproj" Targets="GetPluginLayoutFiles" BuildInParallel="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_ChatGptFixture" />
+    </MSBuild>
+    <Error Condition="'@(_ChatGptFixture)' == ''" Text="The ChatGPT plugin test fixture has not been built." />
+    <Copy SourceFiles="@(_ChatGptFixture)" DestinationFolder="$(TargetDir)AiPluginFixtures\ChatGpt" SkipUnchangedFiles="true" />
   </Target>
   <Import Project="Sdk.targets" Sdk="MSTest.Sdk" Version="4.3.2" />
   <!-- Windows App SDK is transitive here; the test host is a console app, not a XAML app to deploy. -->

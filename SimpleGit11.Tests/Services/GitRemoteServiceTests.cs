@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SimpleGit11.Models;
 using SimpleGit11.Services;
+using SimpleGit11.Services.Git.Execution;
 using SimpleGit11.Tests.TestInfrastructure;
 
 namespace SimpleGit11.Tests.Services;
@@ -10,7 +11,9 @@ namespace SimpleGit11.Tests.Services;
 public sealed class GitRemoteServiceTests
 {
     [TestMethod]
-    public async Task SynchronizationSnapshot_TracksWorktreeOccupancyAndReleasesBranchAfterRemoval()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SynchronizationSnapshot_TracksWorktreeOccupancyAndReleasesBranchAfterRemoval(bool legacyGit)
     {
         await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
         using TemporaryDirectory linkedDirectory = new();
@@ -21,10 +24,11 @@ public sealed class GitRemoteServiceTests
         await repository.RunGitAsync("branch", "available");
         await repository.RunGitAsync("worktree", "add", "-b", "occupied", worktreePath);
 
-        GitRemoteService service = new(new GitTagService(), new GitConfigService());
+        LegacyGitRunner? legacyRunner = legacyGit ? new LegacyGitRunner() : null;
+        GitRemoteService service = new(new GitTagService(), new GitConfigService(), legacyRunner);
         GitRemote remote = new("origin", ".", ".");
         SynchronizationSnapshot snapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(
-            repository.Repository, remote, []);
+            repository.Repository, remote);
 
         BranchSynchronizationItem occupied = snapshot.Branches.Single(branch => branch.Name == "occupied");
         Assert.IsTrue(occupied.IsInOtherWorktree);
@@ -32,19 +36,26 @@ public sealed class GitRemoteServiceTests
         Assert.IsFalse(snapshot.Branches.Single(branch => branch.Name == "available").IsInOtherWorktree);
         Assert.IsFalse(snapshot.CurrentBranch!.IsInOtherWorktree);
 
-        RepositoryInfo linkedRepository = new(worktreePath, "linked", "occupied");
+        RepositoryInfo linkedRepository = new(worktreePath, "linked", "occupied",
+            mainWorktreePath: repository.Repository.Path, isMainWorktree: false);
         SynchronizationSnapshot linkedSnapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(
-            linkedRepository, remote, []);
+            linkedRepository, remote);
         Assert.IsFalse(linkedSnapshot.CurrentBranch!.IsInOtherWorktree);
         Assert.IsTrue(linkedSnapshot.Branches.Single(branch => branch.Name == "main").IsInOtherWorktree);
 
         SynchronizationSnapshot selectedRemoteSnapshot = await service.GetLocalSynchronizationSnapshotAsync(
-            repository.Repository, remote, []);
+            repository.Repository, remote);
         Assert.IsTrue(selectedRemoteSnapshot.Branches.Single(branch => branch.Name == "occupied").IsInOtherWorktree);
 
         await repository.RunGitAsync("worktree", "remove", worktreePath);
-        snapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(repository.Repository, remote, []);
+        snapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(repository.Repository, remote);
         Assert.IsFalse(snapshot.Branches.Single(branch => branch.Name == "occupied").IsInOtherWorktree);
+
+        if (legacyRunner is not null)
+        {
+            Assert.AreEqual(4, legacyRunner.UnsupportedWorktreePathCalls);
+            Assert.AreEqual(4, legacyRunner.PorcelainWorktreeCalls);
+        }
     }
 
     [TestMethod]
@@ -61,7 +72,8 @@ public sealed class GitRemoteServiceTests
         await repository.RunGitAsync("branch", "--set-upstream-to=origin/main", "main");
         await repository.RunGitAsync("config", "--local", "remote.pushDefault", "public");
 
-        GitRemoteService service = new(new GitTagService(), new GitConfigService());
+        LegacyGitRunner runner = new();
+        GitRemoteService service = new(new GitTagService(), new GitConfigService(), runner);
         GitRemote activeRemote = new("origin", ".", ".");
 
         GitCurrentBranchRemoteStatus status = await service.GetCurrentBranchRemoteStatusAsync(
@@ -77,6 +89,8 @@ public sealed class GitRemoteServiceTests
         Assert.AreEqual("public", status.PushTarget.RemoteName);
         Assert.AreEqual("public/main", status.PushTarget.TrackingBranch);
         Assert.IsTrue(status.PushTarget.IsPublished);
+        Assert.AreEqual(0, runner.UnsupportedWorktreePathCalls);
+        Assert.AreEqual(0, runner.PorcelainWorktreeCalls);
     }
 
     [TestMethod]
@@ -301,6 +315,30 @@ public sealed class GitRemoteServiceTests
     }
 
     [TestMethod]
+    public async Task Snapshot_CurrentUnpublishedBranchCountsOnlyCommitsMissingFromPushRemote()
+    {
+        await using TemporaryGitRepository origin = await TemporaryGitRepository.CreateAsync();
+        await using TemporaryGitRepository local = await TemporaryGitRepository.CreateAsync();
+        origin.WriteFile("tracked.txt", "origin");
+        await origin.CommitAllAsync();
+        await origin.RunGitAsync("branch", "-M", "main");
+        await local.RunGitAsync("remote", "add", "origin", origin.Repository.Path);
+        await local.RunGitAsync("fetch", "origin");
+        await local.RunGitAsync("switch", "--no-track", "-c", "feature", "origin/main");
+        local.WriteFile("tracked.txt", "local");
+        await local.CommitAllAsync();
+
+        GitRemoteService service = new(new GitTagService(), new GitConfigService());
+        GitRemote remote = new("origin", origin.Repository.Path, origin.Repository.Path);
+        SynchronizationSnapshot snapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(local.Repository, remote);
+
+        BranchSynchronizationItem branch = snapshot.CurrentBranch!;
+        Assert.AreEqual("feature", branch.Name);
+        Assert.IsFalse(branch.IsPublishedToPushRemote);
+        Assert.AreEqual(1, branch.PushAheadCount);
+    }
+
+    [TestMethod]
     public async Task GetLocalConfiguredSynchronizationSnapshotAsync_UsesUpstreamAndPushDefault()
     {
         await using TemporaryGitRepository repository = await TemporaryGitRepository.CreateAsync();
@@ -320,8 +358,7 @@ public sealed class GitRemoteServiceTests
         SynchronizationSnapshot snapshot =
             await service.GetLocalConfiguredSynchronizationSnapshotAsync(
                 repository.Repository,
-                activeRemote,
-                []);
+                activeRemote);
 
         BranchSynchronizationItem branch = snapshot.CurrentBranch!;
         Assert.AreEqual("origin/main", branch.RemoteTrackingBranch);
@@ -335,8 +372,7 @@ public sealed class GitRemoteServiceTests
 
         snapshot = await service.GetLocalConfiguredSynchronizationSnapshotAsync(
             repository.Repository,
-            activeRemote,
-            []);
+            activeRemote);
 
         branch = snapshot.CurrentBranch!;
         Assert.IsTrue(branch.CanPush);
@@ -372,8 +408,7 @@ public sealed class GitRemoteServiceTests
         SynchronizationSnapshot snapshot =
             await service.GetLocalConfiguredSynchronizationSnapshotAsync(
                 repository.Repository,
-                activeRemote,
-                []);
+                activeRemote);
 
         BranchSynchronizationItem branch = snapshot.CurrentBranch!;
         Assert.AreEqual(1, branch.PushAheadCount);
@@ -399,8 +434,7 @@ public sealed class GitRemoteServiceTests
         SynchronizationSnapshot snapshot =
             await service.GetLocalConfiguredSynchronizationSnapshotAsync(
                 repository.Repository,
-                activeRemote,
-                []);
+                activeRemote);
 
         BranchSynchronizationItem branch = snapshot.CurrentBranch!;
         Assert.IsFalse(branch.HasUpstream);
@@ -435,8 +469,7 @@ public sealed class GitRemoteServiceTests
         SynchronizationSnapshot snapshot =
             await service.GetLocalConfiguredSynchronizationSnapshotAsync(
                 repository.Repository,
-                activeRemote,
-                []);
+                activeRemote);
 
         BranchSynchronizationItem branch = snapshot.CurrentBranch!;
         Assert.IsTrue(branch.HasUpstream);
@@ -586,5 +619,34 @@ public sealed class GitRemoteServiceTests
                 () => service.PushAsync(repository.Repository, request));
 
         Assert.AreEqual(GitRemoteOperationErrorKind.AtomicNotSupported, exception.Kind);
+    }
+    private sealed class LegacyGitRunner : IGitCommandRunner
+    {
+        private readonly GitCommandRunner _runner = new();
+
+        public int UnsupportedWorktreePathCalls { get; private set; }
+        public int PorcelainWorktreeCalls { get; private set; }
+
+        public Task<GitCommandResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments,
+            GitCommandOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            if (arguments[0] == "for-each-ref" && arguments[^1].Contains("%(worktreepath)", StringComparison.Ordinal))
+            {
+                UnsupportedWorktreePathCalls++;
+                return Task.FromResult(new GitCommandResult(128, "", "fatal: неизвестное имя поля: worktreepath"));
+            }
+
+            if (arguments.SequenceEqual(new[] { "worktree", "list", "--porcelain", "-z" }))
+            {
+                throw new GitCommandException("error: unknown switch `z'", 129);
+            }
+
+            if (arguments.SequenceEqual(new[] { "worktree", "list", "--porcelain" }))
+            {
+                PorcelainWorktreeCalls++;
+            }
+
+            return _runner.RunAsync(workingDirectory, arguments, options, cancellationToken);
+        }
     }
 }

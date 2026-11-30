@@ -48,13 +48,13 @@ public sealed class GitStatusService : IGitStatusService
             ParseSubmodulePaths(await indexTask));
     }
 
-    public async Task<GitOperationState> GetOperationStateAsync(RepositoryInfo repository)
+    public async Task<GitOperationState> GetOperationStateAsync(
+        RepositoryInfo repository, CancellationToken cancellationToken = default)
     {
-        string gitDirectory = (await RunGitAsync(
-            repository,
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir")).Trim();
+        GitCommandResult result = await _commandRunner.RunAsync(
+            repository.Path, ["rev-parse", "--absolute-git-dir"],
+            cancellationToken: cancellationToken);
+        string gitDirectory = result.StandardOutput.Trim();
 
         if (await DirectoryExistsAsync(Combine(gitDirectory, "rebase-merge"))
             || await FileExistsAsync(Combine(Combine(gitDirectory, "rebase-apply"), "rebasing")))
@@ -83,17 +83,22 @@ public sealed class GitStatusService : IGitStatusService
         return GitOperationState.None;
     }
 
-    public async Task<int> GetChangedFileCountAsync(
+    public async Task<(int ChangedFileCount, bool HasConflicts)> GetWorkingTreeSummaryAsync(
         RepositoryInfo repository,
         CancellationToken cancellationToken)
     {
         GitCommandResult result = await _commandRunner.RunAsync(
             repository.Path, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             cancellationToken: cancellationToken);
-        return ReadStatusEntries(result.StandardOutput)
-            .Select(entry => entry.Path)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Count();
+        HashSet<string> changedPaths = new(StringComparer.OrdinalIgnoreCase);
+        bool hasConflicts = false;
+        foreach (var (indexStatus, workTreeStatus, path, _) in ReadStatusEntries(result.StandardOutput))
+        {
+            changedPaths.Add(path);
+            hasConflicts |= IsConflict(indexStatus, workTreeStatus);
+        }
+
+        return (changedPaths.Count, hasConflicts);
     }
 
     private async Task<string> RunGitAsync(RepositoryInfo repository, params string[] arguments)

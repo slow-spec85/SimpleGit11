@@ -469,10 +469,10 @@
                                             CornerRadius="3"
                                             Visibility="{x:Bind IsStaged, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneTime}">
                                             <TextBlock
+                                                x:Uid="StagedChangeBadgeTextBlock"
                                                 FontSize="10"
                                                 Style="{ThemeResource CaptionTextBlockStyle}"
                                                 Foreground="{ThemeResource SuccessfulOperationColor}"
-                                                Text="{x:Bind StateLabel, Mode=OneTime}"
                                                 VerticalAlignment="Center"
                                                 HorizontalAlignment="Center"/>
                                         </Border>
@@ -500,6 +500,7 @@
                 <controls:ChangedFilesTree
                     x:Name="ChangedFilesTree"
                     CopyTextCommand="{x:Bind ViewModel.CopyTextCommand, Mode=OneWay}"
+                    IgnoreFolderCommand="{x:Bind ViewModel.IgnoreFolderCommand, Mode=OneWay}"
                     ColumnMetrics="{StaticResource ChangesDiffStatColumnMetrics}"
                     Grid.Row="1"
                     AutomationProperties.AutomationId="ChangedFilesTree"

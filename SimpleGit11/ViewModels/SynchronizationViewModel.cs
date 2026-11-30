@@ -12,6 +12,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SimpleGit11.Messages;
 using SimpleGit11.Models;
@@ -113,6 +114,27 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
 
     private bool CanSynchronize() => CanRunRemoteOperation && Snapshot?.CurrentBranch is not null;
 
+    [RelayCommand(CanExecute = nameof(CanQuickSynchronize), FlowExceptionsToTaskScheduler = true)]
+    private Task OnQuickSynchronizeAsync() => _asyncCommandExecutor.ExecuteAsync(QuickSynchronizeAsync);
+
+    private bool CanQuickSynchronize() => _mainWindowViewModel.CurrentRepository is not null && !IsGitOperationRunning;
+
+    private async Task QuickSynchronizeAsync()
+    {
+        if (!CanQuickSynchronize() || _mainWindowViewModel.CurrentRepository is not { } repository) { return; }
+        bool refreshed = await RefreshSynchronizationLocalCoreAsync(reportMissingRemote: true);
+        if (!ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository)) { return; }
+
+        if (refreshed && CanSynchronize())
+        {
+            await SynchronizeAsync();
+        }
+        else if (refreshed && Snapshot?.CurrentBranch is null)
+        {
+            ShowError(_localizationService.GetString("QuickSynchronizeRequiresBranch"));
+        }
+    }
+
     private async Task SynchronizeAsync()
     {
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
@@ -206,6 +228,11 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationIncomingCount))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationOutgoingCount))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationIncomingVisibility))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationOutgoingVisibility))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationDescription))]
     public partial GitRemote? SelectedRemote { get; set; }
 
     [ObservableProperty]
@@ -215,7 +242,43 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
     [NotifyPropertyChangedFor(nameof(IsSynchronized))]
     [NotifyPropertyChangedFor(nameof(HasSynchronizationContent))]
     [NotifyPropertyChangedFor(nameof(CanPull))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationIncomingCount))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationOutgoingCount))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationIncomingVisibility))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationOutgoingVisibility))]
+    [NotifyPropertyChangedFor(nameof(QuickSynchronizationDescription))]
     public partial SynchronizationSnapshot? Snapshot { get; private set; }
+
+    private SynchronizationSnapshot? SelectedRemoteSnapshot =>
+        Snapshot is { } snapshot && snapshot.Remote.Name == SelectedRemote?.Name ? snapshot : null;
+
+    private (long Incoming, long Outgoing) QuickSynchronizationTotals => SelectedRemoteSnapshot is { } snapshot
+        ? ((long)(snapshot.CurrentBranch?.BehindCount ?? 0) + snapshot.IncomingTagCount,
+           (long)(snapshot.CurrentBranch?.PushAheadCount ?? 0) + snapshot.TagsToPush.Count)
+        : default;
+
+    public int QuickSynchronizationIncomingCount => (int)Math.Min(QuickSynchronizationTotals.Incoming, int.MaxValue);
+
+    public int QuickSynchronizationOutgoingCount => (int)Math.Min(QuickSynchronizationTotals.Outgoing, int.MaxValue);
+
+    public Visibility QuickSynchronizationIncomingVisibility =>
+        QuickSynchronizationIncomingCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility QuickSynchronizationOutgoingVisibility =>
+        QuickSynchronizationOutgoingCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public string QuickSynchronizationDescription
+    {
+        get
+        {
+            if (SelectedRemoteSnapshot is not { } snapshot) { return ""; }
+
+            (long incoming, long outgoing) = QuickSynchronizationTotals;
+            return string.Format(CultureInfo.CurrentCulture, _localizationService.GetString("QuickSynchronizationCountsDescription"),
+                incoming, outgoing, snapshot.CurrentBranch?.BehindCount ?? 0,
+                snapshot.CurrentBranch?.PushAheadCount ?? 0, snapshot.IncomingTagCount, snapshot.TagsToPush.Count);
+        }
+    }
 
     [ObservableProperty]
     public partial string ProgressMessage { get; private set; }
@@ -344,35 +407,37 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
         _dispatcherQueue = dispatcherQueue;
     }
 
-    public Task RefreshSynchronizationPageAsync()
-    {
-        return _mainWindowViewModel.TryConsumeOpeningFetch()
-            ? RefreshSynchronizationAsync()
-            : RefreshSynchronizationLocalAsync();
-    }
+    public Task RefreshSynchronizationLocalAsync() => RefreshSynchronizationLocalCoreAsync();
 
-    public Task RefreshSynchronizationLocalAsync()
+    public Task RefreshNavigationCountsAsync() => RefreshSynchronizationLocalCoreAsync(showNotifications: false);
+
+    private async Task<bool> RefreshSynchronizationLocalCoreAsync(
+        bool reportMissingRemote = false, bool showNotifications = true)
     {
-        string? currentRepositoryPath = _mainWindowViewModel.CurrentRepository?.Path;
+        RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
         bool hasKnownRemoteState = Snapshot is not null
-            && _snapshotRepositoryPath == currentRepositoryPath
+            && _snapshotRepositoryPath == repository?.Path
             && Snapshot.Remote.Name == SelectedRemote?.Name;
-        return RunGitOperationAsync(
+        bool refreshed = false;
+        await RunGitOperationAsync(
             _localizationService.GetString("RefreshingSynchronizationProgress"),
             async cancellationToken =>
             {
-                await RefreshCoreAsync(
-                    fetch: false,
-                    useKnownRemoteTagState: hasKnownRemoteState,
-                    cancellationToken);
+                if (ReferenceEquals(repository, _mainWindowViewModel.CurrentRepository))
+                {
+                    refreshed = await RefreshCoreAsync(
+                        fetch: false, useKnownRemoteTagState: hasKnownRemoteState,
+                        cancellationToken, reportMissingRemote, showNotifications);
+                }
             },
             canCancel: !hasKnownRemoteState);
+        return refreshed;
     }
 
-    private async Task RefreshSynchronizationAsync()
+    private Task RefreshSynchronizationAsync()
     {
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
-        await RunGitOperationAsync(
+        return RunGitOperationAsync(
             _localizationService.GetString("RefreshingSynchronizationProgress"),
             cancellationToken => _mainWindowViewModel.CurrentRepository != repository
                 ? Task.CompletedTask
@@ -391,71 +456,113 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
             canCancel: true);
     }
 
-    private async Task RefreshCoreAsync(
+    private async Task<bool> RefreshCoreAsync(
         bool fetch,
         bool useKnownRemoteTagState,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool reportMissingRemote = false,
+        bool showNotifications = true)
     {
-        ClearNotification();
+        if (showNotifications) { ClearNotification(); }
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
         if (repository is null)
         {
             ClearSynchronizationState();
-            ShowError(_localizationService.GetString("OpenRepositoryBeforeSynchronization"));
-            return;
+            if (showNotifications) { ShowError(_localizationService.GetString("OpenRepositoryBeforeSynchronization")); }
+            return false;
         }
 
         try
         {
-            string? selectedRemoteName = string.IsNullOrWhiteSpace(_mainWindowViewModel.SelectedRemoteName)
-                ? SelectedRemote?.Name
-                : _mainWindowViewModel.SelectedRemoteName;
-            IReadOnlyList<GitRemote> remotes = await _gitService.GetRemotesAsync(repository, cancellationToken);
-            _lastRepositoryPath = repository.Path;
-            _hasRefreshed = true;
-
-            _isUpdatingRemoteSelection = true;
-            Remotes = CollectionSynchronization.ReuseItems(Remotes, remotes, remote => remote.Name,
-                (previous, current) => previous.HasSameSnapshot(current));
-
-            SelectedRemote = _mainWindowViewModel.ResolveSelectedRemote(Remotes, selectedRemoteName);
-            _isUpdatingRemoteSelection = false;
-            HasNoRemotes = SelectedRemote is null;
-
-            _lastSuccessfulFetch = await _gitService.GetLastFetchTimeAsync(repository, cancellationToken);
-            OnPropertyChanged(nameof(LastSuccessfulFetchText));
-
-            if (SelectedRemote is null)
+            GitRemote? remote = await LoadRemotesAsync(repository, cancellationToken);
+            if (_mainWindowViewModel.CurrentRepository != repository)
             {
-                ClearSnapshot();
-                return;
+                return false;
+            }
+
+            await RefreshLastFetchTimeAsync(repository, cancellationToken);
+            if (_mainWindowViewModel.CurrentRepository != repository)
+            {
+                return false;
+            }
+
+            if (remote is null)
+            {
+                if (reportMissingRemote)
+                {
+                    ShowError(_localizationService.GetString("SynchronizationNoRemotesInfoBar.Message"));
+                }
+                return false;
             }
 
             if (fetch)
             {
-                await _gitService.Remotes.FetchSynchronizationRemotesAsync(
-                    repository,
-                    SelectedRemote,
-                    cancellationToken);
-                _lastSuccessfulFetch = await _gitService.GetLastFetchTimeAsync(repository, cancellationToken);
-                OnPropertyChanged(nameof(LastSuccessfulFetchText));
+                await _gitService.Remotes.FetchSynchronizationRemotesAsync(repository, remote, cancellationToken);
+                await RefreshLastFetchTimeAsync(repository, cancellationToken);
             }
 
-            await RefreshSnapshotAsync(cancellationToken, useKnownRemoteTagState);
+            if (_mainWindowViewModel.CurrentRepository == repository)
+            {
+                return await RefreshSnapshotAsync(cancellationToken, useKnownRemoteTagState,
+                    showNotifications: showNotifications);
+            }
         }
         catch (Exception exception) when (IsExpectedGitException(exception))
         {
-            ShowGitError(exception, Remotes.Select(remote => remote.DisplayUrl));
+            if (showNotifications) { ShowGitError(exception, Remotes.Select(item => item.DisplayUrl)); }
+        }
+        return false;
+    }
+
+    private async Task RefreshLastFetchTimeAsync(RepositoryInfo repository, CancellationToken cancellationToken)
+    {
+        DateTimeOffset? lastFetch = await _gitService.GetLastFetchTimeAsync(repository, cancellationToken);
+        if (_mainWindowViewModel.CurrentRepository == repository)
+        {
+            _lastSuccessfulFetch = lastFetch;
+            OnPropertyChanged(nameof(LastSuccessfulFetchText));
+        }
+    }
+
+    private async Task<GitRemote?> LoadRemotesAsync(RepositoryInfo repository, CancellationToken cancellationToken)
+    {
+        string? selectedRemoteName = string.IsNullOrWhiteSpace(_mainWindowViewModel.SelectedRemoteName)
+            ? SelectedRemote?.Name
+            : _mainWindowViewModel.SelectedRemoteName;
+        IReadOnlyList<GitRemote> remotes = await _gitService.GetRemotesAsync(repository, cancellationToken);
+        if (_mainWindowViewModel.CurrentRepository != repository)
+        {
+            return null;
+        }
+
+        _lastRepositoryPath = repository.Path;
+        _hasRefreshed = true;
+        _isUpdatingRemoteSelection = true;
+        try
+        {
+            Remotes = CollectionSynchronization.ReuseItems(Remotes, remotes, remote => remote.Name,
+                (previous, current) => previous.HasSameSnapshot(current));
+            SelectedRemote = _mainWindowViewModel.ResolveSelectedRemote(Remotes, selectedRemoteName);
         }
         finally
         {
             _isUpdatingRemoteSelection = false;
         }
+
+        HasNoRemotes = SelectedRemote is null;
+        if (HasNoRemotes)
+        {
+            ClearSnapshot();
+        }
+
+        return SelectedRemote;
     }
 
     private async Task<bool> RefreshSnapshotAsync(
         CancellationToken cancellationToken,
-        bool useKnownRemoteTagState = false)
+        bool useKnownRemoteTagState = false,
+        IReadOnlyDictionary<string, string>? fetchedTagReferences = null,
+        bool showNotifications = true)
     {
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
         GitRemote? remote = SelectedRemote;
@@ -476,7 +583,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                 snapshot = await _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(
                     repository,
                     remote,
-                    knownSnapshot.Tags,
+                    knownSnapshot,
                     cancellationToken);
             }
             else
@@ -484,22 +591,24 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                 snapshot = await _gitService.Remotes.GetConfiguredSynchronizationSnapshotAsync(
                     repository,
                     remote,
-                    cancellationToken);
+                    cancellationToken,
+                    fetchedTagReferences);
             }
-            if (_mainWindowViewModel.CurrentRepository?.Path != repository.Path
+            if (_mainWindowViewModel.CurrentRepository != repository
                 || SelectedRemote?.Name != remote.Name)
             {
                 return false;
             }
 
             await ApplySynchronizationSnapshotAsync(snapshot, repository, cancellationToken);
-            return true;
+            return _mainWindowViewModel.CurrentRepository == repository && Snapshot == snapshot;
         }
         catch (Exception exception) when (IsExpectedGitException(exception))
         {
-            ShowGitError(
-                exception,
-                SelectedRemote is null ? [] : [SelectedRemote.FetchUrl]);
+            if (showNotifications)
+            {
+                ShowGitError(exception, SelectedRemote is null ? [] : [SelectedRemote.FetchUrl]);
+            }
             return false;
         }
     }
@@ -544,7 +653,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
             incomingSubmoduleChangesTask,
             applicationStatesTask);
 
-        if (_mainWindowViewModel.CurrentRepository?.Path != repository.Path
+        if (_mainWindowViewModel.CurrentRepository != repository
             || SelectedRemote?.Name != snapshot.Remote.Name)
         {
             return;
@@ -697,24 +806,176 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
 
         return RunRemoteOperationAsync(
             _localizationService.GetString("PullingProgress"),
-            async cancellationToken =>
-            {
-                GitRemoteOperationResult result = currentBranch.HasUpstream
-                    ? await _gitService.Remotes.PullAsync(repository, cancellationToken)
-                    : await _gitService.Remotes.PullAsync(
-                        repository,
-                        defaultRemote.Name,
-                        currentBranch.Name,
-                        cancellationToken);
-                _lastSuccessfulFetch = await _gitService.GetLastFetchTimeAsync(repository, cancellationToken);
-                OnPropertyChanged(nameof(LastSuccessfulFetchText));
-                return result;
-            },
+            async cancellationToken => await PullCurrentBranchAsync(
+                repository, currentBranch.Name, currentBranch.HasUpstream, defaultRemote, cancellationToken),
             _localizationService.GetString("PullSucceeded"),
             mayCreateConflicts: true,
             remoteUrls: GetRemoteUrls(
                 [currentBranch.HasUpstream ? currentBranch.UpstreamRemoteName : defaultRemote.Name],
                 usePushUrl: false));
+    }
+
+    public Task RefreshOnRepositoryOpenAsync(RepositoryInfo repository, bool pull)
+    {
+        bool CanPullCurrentBranch() => !repository.IsDetachedHead && !string.IsNullOrWhiteSpace(repository.CurrentBranch);
+
+        return RunGitOperationAsync(
+            _localizationService.GetString("RefreshingSynchronizationProgress"),
+            async cancellationToken =>
+            {
+                if (_mainWindowViewModel.CurrentRepository != repository)
+                {
+                    return;
+                }
+
+                ClearNotification();
+                IReadOnlyDictionary<string, string>? fetchedTagReferences = null;
+                GitRemoteOperationResult? pullResult = null;
+                bool pulling = false;
+                try
+                {
+                    GitRemote? remote = await LoadRemotesAsync(repository, cancellationToken);
+                    if (remote is null)
+                    {
+                        return;
+                    }
+
+                    Dictionary<string, string> previousTags = (await _gitService.Tags.GetLocalTagsAsync(repository))
+                        .ToDictionary(tag => tag.Name, tag => tag.ReferenceObjectHash, StringComparer.Ordinal);
+                    if (_mainWindowViewModel.CurrentRepository != repository)
+                    {
+                        return;
+                    }
+
+                    (_, fetchedTagReferences) = await _gitService.Remotes.FetchSynchronizationRemotesAsync(
+                        repository, remote, cancellationToken, captureTagReferences: true);
+                    if (_mainWindowViewModel.CurrentRepository != repository)
+                    {
+                        return;
+                    }
+
+                    await RefreshLastFetchTimeAsync(repository, cancellationToken);
+                    if (pull && CanPullCurrentBranch() && _mainWindowViewModel.CurrentRepository == repository)
+                    {
+                        string branchName = repository.CurrentBranch;
+                        GitCurrentBranchRemoteStatus status = await _gitService.GetCurrentBranchRemoteStatusAsync(
+                            repository, remote, cancellationToken);
+                        if (_mainWindowViewModel.CurrentRepository != repository)
+                        {
+                            return;
+                        }
+
+                        if (repository.CurrentBranch == branchName
+                            && status.TrackingTarget is { IsPublished: true, BehindCount: > 0 })
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            ProgressMessage = _localizationService.GetString("PullingProgress");
+                            pulling = true;
+                            pullResult = await PullCurrentBranchAsync(
+                                repository, branchName, status.HasConfiguredUpstream, remote, cancellationToken);
+                        }
+                    }
+
+                    if (_mainWindowViewModel.CurrentRepository != repository
+                        || !await RefreshSnapshotAsync(cancellationToken, fetchedTagReferences: fetchedTagReferences)
+                        || Snapshot is not { } snapshot)
+                    {
+                        return;
+                    }
+
+                    ShowOpeningSynchronizationDetails(snapshot, previousTags, pullResult);
+                    NavigateToIncomingChanges(repository);
+                }
+                catch (Exception exception) when (IsExpectedGitException(exception))
+                {
+                    if (_mainWindowViewModel.CurrentRepository != repository)
+                    {
+                        return;
+                    }
+
+                    if (pulling)
+                    {
+                        bool refreshed = await RefreshSnapshotAsync(cancellationToken, fetchedTagReferences: fetchedTagReferences);
+                        if (exception is GitCommandException gitException
+                            && await _mainWindowViewModel.TryShowConflictWarningAsync(repository, this, gitException))
+                        {
+                            return;
+                        }
+                        if (refreshed)
+                        {
+                            NavigateToIncomingChanges(repository);
+                        }
+                    }
+                    else if (exception is GitRemoteOperationException { Kind: GitRemoteOperationErrorKind.NonFastForward }
+                        && await RefreshSnapshotAsync(cancellationToken))
+                    {
+                        NavigateToIncomingChanges(repository);
+                    }
+
+                    if (_mainWindowViewModel.CurrentRepository == repository)
+                    {
+                        ShowGitError(exception, Remotes.Select(item => item.DisplayUrl));
+                    }
+                }
+            },
+            canCancel: true,
+            mayChangeWorkingTree: pull && CanPullCurrentBranch());
+    }
+
+    private void NavigateToIncomingChanges(RepositoryInfo repository)
+    {
+        if (_mainWindowViewModel.CurrentRepository == repository
+            && (HasRemoteChanges || Snapshot is { ConflictingTags.Count: > 0 }))
+        {
+            _mainWindowViewModel.RequestNavigation(AppNavigationTarget.Synchronization, repository);
+        }
+    }
+
+    private void ShowOpeningSynchronizationDetails(
+        SynchronizationSnapshot snapshot,
+        IReadOnlyDictionary<string, string> previousTags,
+        GitRemoteOperationResult? pullResult)
+    {
+        string[] receivedTags = snapshot.Tags.Select(item => item.LocalTag)
+            .Where(tag => !previousTags.TryGetValue(tag.Name, out string? hash)
+                || !string.Equals(hash, tag.ReferenceObjectHash, StringComparison.OrdinalIgnoreCase))
+            .Select(tag => tag.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        if (pullResult is null && receivedTags.Length == 0)
+        {
+            return;
+        }
+
+        List<string> details = [];
+        if (!string.IsNullOrWhiteSpace(pullResult?.Output))
+        {
+            details.Add(pullResult.Output.Trim());
+        }
+        if (receivedTags.Length > 0)
+        {
+            details.Add(_localizationService.GetString("SynchronizationReceivedTagsDetails")
+                + Environment.NewLine + string.Join(Environment.NewLine, receivedTags));
+        }
+
+        ShowNotification(
+            AppNotificationSeverity.Success,
+            _localizationService.GetString(pullResult is null ? "SynchronizationReceivedTags" : "PullSucceeded"),
+            string.Join(Environment.NewLine + Environment.NewLine, details));
+    }
+
+    private async Task<GitRemoteOperationResult> PullCurrentBranchAsync(
+        RepositoryInfo repository,
+        string branchName,
+        bool hasUpstream,
+        GitRemote defaultRemote,
+        CancellationToken cancellationToken)
+    {
+        GitRemoteOperationResult result = hasUpstream
+            ? await _gitService.Remotes.PullAsync(repository, cancellationToken)
+            : await _gitService.Remotes.PullAsync(repository, defaultRemote.Name, branchName, cancellationToken);
+        await RefreshLastFetchTimeAsync(repository, cancellationToken);
+        return result;
     }
 
     private async Task SwitchAndPullAsync(BranchSynchronizationViewItem? item)
@@ -834,23 +1095,124 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
             item.Name);
     }
 
-    private async Task ExecutePushBatchAsync(
+    public async Task<bool> ConfirmPushAndCloseAsync(
+        RepositoryInfo repository,
+        bool pushAll,
+        Func<Task<bool?>> confirmPush,
+        Func<Task<bool>>? confirmCloseWithoutChanges = null)
+    {
+        string branchName = repository.CurrentBranch;
+        SynchronizationSnapshot? pushSnapshot = null;
+        bool noRemote = false;
+        await RunGitOperationAsync(
+            _localizationService.GetString("RefreshingSynchronizationProgress"),
+            async cancellationToken =>
+            {
+                if (_mainWindowViewModel.CurrentRepository != repository)
+                {
+                    return;
+                }
+
+                if (SelectedRemoteSnapshot is { } cachedSnapshot
+                    && _snapshotRepositoryPath == repository.Path
+                    && cachedSnapshot.Remote.Name == _mainWindowViewModel.SelectedRemoteName
+                    && (pushAll || cachedSnapshot.CurrentBranch?.Name == branchName))
+                {
+                    pushSnapshot = cachedSnapshot;
+                    return;
+                }
+
+                ClearNotification();
+                try
+                {
+                    GitRemote? remote = await LoadRemotesAsync(repository, cancellationToken);
+                    if (remote is null)
+                    {
+                        noRemote = true;
+                        return;
+                    }
+
+                    pushSnapshot = pushAll
+                        ? await _gitService.Remotes.GetConfiguredSynchronizationSnapshotAsync(repository, remote, cancellationToken)
+                        : await _gitService.Remotes.GetLocalConfiguredSynchronizationSnapshotAsync(
+                            repository, remote, cancellationToken: cancellationToken);
+                }
+                catch (Exception exception) when (IsExpectedGitException(exception))
+                {
+                    if (_mainWindowViewModel.CurrentRepository == repository)
+                    {
+                        ShowGitError(exception, Remotes.Select(remote => remote.DisplayUrl));
+                    }
+                }
+            },
+            canCancel: true);
+
+        if (_mainWindowViewModel.CurrentRepository != repository)
+        {
+            return false;
+        }
+
+        if (pushSnapshot is null)
+        {
+            return noRemote && (confirmCloseWithoutChanges is null || await confirmCloseWithoutChanges());
+        }
+
+        BranchSynchronizationItem? branch = pushAll ? null : pushSnapshot.CurrentBranch;
+        IReadOnlyList<BranchSynchronizationItem> branches = pushAll
+            ? pushSnapshot.OutgoingBranches
+            : branch is { CanPush: true } ? [branch] : [];
+        IReadOnlyList<TagSynchronizationItem> tags = pushAll ? pushSnapshot.TagsToPush : [];
+        if (branches.Count == 0 && tags.Count == 0)
+        {
+            return confirmCloseWithoutChanges is null || await confirmCloseWithoutChanges();
+        }
+
+        if (branch is not null && branch.Name != branchName)
+        {
+            ShowError(_localizationService.GetString("BranchChangedBeforeClosePush"));
+            return false;
+        }
+
+        bool? shouldPush = await confirmPush();
+        if (shouldPush != true || _mainWindowViewModel.CurrentRepository != repository)
+        {
+            return shouldPush == false;
+        }
+
+        return await ExecutePushBatchAsync(
+            branches,
+            tags,
+            GitPushMode.Regular,
+            pushAll ? "SynchronizationPushingAllProgress" : "SynchronizationPushingBranchProgress",
+            pushAll ? "SynchronizationPushAllSucceeded" : "SynchronizationPushBranchSucceeded",
+            branch?.Name,
+            refreshSnapshot: false,
+            tagRemote: pushSnapshot.Remote);
+    }
+
+    private async Task<bool> ExecutePushBatchAsync(
         IEnumerable<BranchSynchronizationItem> branches,
         IEnumerable<TagSynchronizationItem> tags,
         GitPushMode mode,
         string progressKey,
         string successKey,
-        string? itemName = null)
+        string? itemName = null,
+        bool refreshSnapshot = true,
+        GitRemote? tagRemote = null)
     {
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
-        GitRemote? remote = SelectedRemote;
+        GitRemote? remote = tagRemote ?? SelectedRemote;
         if (repository is null || remote is null)
         {
-            return;
+            return false;
         }
 
         IReadOnlyList<BranchSynchronizationItem> branchList = branches.ToList();
         IReadOnlyList<TagSynchronizationItem> tagList = tags.ToList();
+        if (branchList.Count == 0 && tagList.Count == 0)
+        {
+            return true;
+        }
         List<BranchPushOperation> branchOperations = [];
         foreach (BranchSynchronizationItem branch in branchList)
         {
@@ -860,7 +1222,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                 ShowError(string.Format(
                     _localizationService.GetString("BranchPushRemoteUnavailable"),
                     branch.Name));
-                return;
+                return false;
             }
 
             bool untrackedBranchRequiresForce = branch.NeedsUpstream
@@ -889,8 +1251,13 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                 _localizationService.GetString("ForcePushDialogPrimaryButton"));
             if (!confirmed)
             {
-                return;
+                return false;
             }
+        }
+
+        if (_mainWindowViewModel.CurrentRepository != repository)
+        {
+            return false;
         }
 
         string progress = itemName is null
@@ -930,12 +1297,17 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                     : "SynchronizationPushMultipleRemotesSucceeded"),
                 destinationText);
 
-        await RunRemoteOperationAsync(progress, async cancellationToken =>
+        return await RunRemoteOperationAsync(progress, async cancellationToken =>
         {
             List<string> outputs = [];
             foreach (GitPushRequest request in pushRequests)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (_mainWindowViewModel.CurrentRepository != repository)
+                {
+                    return null;
+                }
+
                 GitRemoteOperationResult result = await _gitService.Remotes.PushAsync(
                     repository,
                     request,
@@ -950,7 +1322,8 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
                 string.Join(Environment.NewLine + Environment.NewLine, outputs));
         },
             success,
-            remoteUrls: GetRemoteUrls(destinationsUsed, usePushUrl: true));
+            remoteUrls: GetRemoteUrls(destinationsUsed, usePushUrl: true),
+            refreshSnapshot: refreshSnapshot);
     }
 
     private sealed record BranchPushOperation(
@@ -988,7 +1361,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
 
         await RunRemoteOperationAsync(
             string.Format(_localizationService.GetString("AddRemoteProgress"), remoteName),
-            cancellationToken => _gitService.Remotes.AddRemoteAsync(repository, remoteName, remoteUrl, cancellationToken),
+            async cancellationToken => await _gitService.Remotes.AddRemoteAsync(repository, remoteName, remoteUrl, cancellationToken),
             string.Format(_localizationService.GetString("RemoteAdded"), remoteName));
 
         await RefreshSynchronizationLocalAsync();
@@ -1074,7 +1447,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
 
         await RunRemoteOperationAsync(
             string.Format(_localizationService.GetString("EditRemoteUrlProgress"), remote.Name),
-            cancellationToken => _gitService.Remotes.SetRemoteUrlAsync(
+            async cancellationToken => await _gitService.Remotes.SetRemoteUrlAsync(
                 repository,
                 remote,
                 newUrl,
@@ -1162,20 +1535,27 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
 
     private async Task<bool> RunRemoteOperationAsync(
         string progressMessage,
-        Func<CancellationToken, Task<GitRemoteOperationResult>> operation,
+        Func<CancellationToken, Task<GitRemoteOperationResult?>> operation,
         string successMessage,
         bool mayCreateConflicts = false,
-        IReadOnlyList<string>? remoteUrls = null)
+        IReadOnlyList<string>? remoteUrls = null,
+        bool refreshSnapshot = true)
     {
         RepositoryInfo? repository = _mainWindowViewModel.CurrentRepository;
         bool succeeded = false;
         await RunGitOperationAsync(progressMessage, async cancellationToken =>
         {
+            if (_mainWindowViewModel.CurrentRepository != repository)
+            {
+                return;
+            }
+
             try
             {
                 ClearNotification();
-                GitRemoteOperationResult result = await operation(cancellationToken);
-                if (!await RefreshSnapshotAsync(cancellationToken))
+                GitRemoteOperationResult? result = await operation(cancellationToken);
+                if (result is null || _mainWindowViewModel.CurrentRepository != repository
+                    || (refreshSnapshot && !await RefreshSnapshotAsync(cancellationToken)))
                 {
                     return;
                 }
@@ -1184,7 +1564,15 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
             }
             catch (Exception exception) when (IsExpectedGitException(exception))
             {
-                await RefreshSnapshotAsync(cancellationToken);
+                if (_mainWindowViewModel.CurrentRepository != repository)
+                {
+                    return;
+                }
+
+                if (refreshSnapshot)
+                {
+                    await RefreshSnapshotAsync(cancellationToken);
+                }
                 if (mayCreateConflicts && exception is GitCommandException gitException
                     && await _mainWindowViewModel.TryShowConflictWarningAsync(repository, this, gitException))
                 {
@@ -1334,6 +1722,7 @@ public sealed partial class SynchronizationViewModel : AppNotificationViewModelB
     {
         RefreshSynchronizationCommand.NotifyCanExecuteChanged();
         SynchronizeCommand.NotifyCanExecuteChanged();
+        QuickSynchronizeCommand.NotifyCanExecuteChanged();
         PullCommand.NotifyCanExecuteChanged();
         SwitchAndPullCommand.NotifyCanExecuteChanged();
         PushCommand.NotifyCanExecuteChanged();

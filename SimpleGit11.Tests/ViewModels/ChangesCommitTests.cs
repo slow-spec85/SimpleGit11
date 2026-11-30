@@ -13,6 +13,93 @@ namespace SimpleGit11.Tests.ViewModels;
 public sealed class ChangesCommitTests
 {
     [TestMethod]
+    public async Task RefreshStatus_BackgroundCheckDisabled_PublishesUnfilteredDistinctCountAndCleanStatus()
+    {
+        Fixture fixture = new(checkForChangesInBackground: false);
+        List<int> counts = [];
+        fixture.Model.StatusRefreshed += (_, snapshot) =>
+        {
+            Assert.HasCount(snapshot.StagedChanges.Count + snapshot.UnstagedChanges.Count
+                + snapshot.ConflictedChanges.Count, fixture.Model.AllChanges);
+            counts.Add(snapshot.ChangedFileCount);
+        };
+        fixture.Model.FileSearchText = "missing";
+        fixture.NextStatus = new GitStatusSnapshot(
+            [new("first.txt", "Modified", state: GitChangeState.Staged)],
+            [new("FIRST.txt", "Modified", state: GitChangeState.Unstaged),
+                new("second.txt", "Untracked", state: GitChangeState.Unstaged)],
+            [new("conflict.txt", "Conflict", state: GitChangeState.Conflicted)]);
+
+        await fixture.Model.RefreshStatusAsync();
+        Assert.IsEmpty(fixture.Model.VisibleChanges);
+        fixture.NextStatus = new GitStatusSnapshot([], [new("only.txt", "Untracked")], []);
+        await fixture.Model.RefreshStatusAsync();
+        fixture.NextStatus = new GitStatusSnapshot([], [], []);
+        await fixture.Model.RefreshStatusAsync();
+
+        CollectionAssert.AreEqual(new[] { 3, 1, 0 }, counts);
+        Assert.IsEmpty(fixture.WorkingTreeUpdates);
+    }
+
+    [TestMethod]
+    public async Task RefreshStatus_FailedRead_DoesNotPublishStatus()
+    {
+        Fixture fixture = new() { FailStatus = true };
+        bool published = false;
+        fixture.Model.StatusRefreshed += (_, _) => published = true;
+
+        await fixture.Model.RefreshStatusAsync();
+
+        Assert.IsFalse(published);
+    }
+
+    [TestMethod]
+    public async Task RefreshStatus_RepositoryChangedDuringRead_DoesNotPublishStaleStatus()
+    {
+        TaskCompletionSource<GitStatusSnapshot> pendingStatus = new();
+        Fixture fixture = new() { StatusReadTask = pendingStatus.Task };
+        bool published = false;
+        fixture.Model.StatusRefreshed += (_, _) => published = true;
+
+        Task refresh = fixture.Model.RefreshStatusAsync();
+        fixture.Window.SetCurrentRepository(new("C:\\other", "other", "main"), []);
+        pendingStatus.SetResult(new GitStatusSnapshot([], [new("old.txt", "Untracked")], []));
+        await refresh;
+
+        Assert.IsFalse(published);
+        Assert.IsEmpty(fixture.Model.AllChanges);
+    }
+
+    [TestMethod]
+    public async Task QuickCommit_ReadsWorkingTreeBeforeOpeningDialog()
+    {
+        Fixture fixture = new();
+        fixture.Model.UnstagedChanges.Clear();
+        fixture.NextStatus = new GitStatusSnapshot(
+            [], [new("new.txt", "Untracked", state: GitChangeState.Unstaged)], []);
+
+        await fixture.Model.OpenQuickCommitDialogCommand.ExecuteAsync(null);
+
+        CollectionAssert.AreEqual(new[] { "stage", "prepare", "dialog", "commit" }, fixture.Calls);
+        CollectionAssert.AreEqual(new[] { "new.txt" }, fixture.CommittedPaths);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task QuickCommit_DoesNotOpenDialogForConflictsOrFailedStatusRead(bool failStatus)
+    {
+        Fixture fixture = new() { FailStatus = failStatus };
+        fixture.NextStatus = new GitStatusSnapshot([], [],
+            [new("conflict.txt", "Conflict", state: GitChangeState.Conflicted)]);
+
+        await fixture.Model.OpenQuickCommitDialogCommand.ExecuteAsync(null);
+
+        Assert.IsEmpty(fixture.Calls);
+        Assert.IsNull(fixture.Request);
+    }
+
+    [TestMethod]
     public async Task Commit_EmptyStage_StagesAllFilesBeforePreparationAndDialogDespiteFilter()
     {
         Fixture fixture = new();
@@ -89,14 +176,18 @@ public sealed class ChangesCommitTests
     private sealed class Fixture
     {
         public ChangesViewModel Model { get; }
+        public MainWindowViewModel Window { get; }
         public List<string> Calls { get; } = [];
         public List<string> WorkingTreeUpdates { get; } = [];
         public string[] CommittedPaths { get; private set; } = [];
         public CommitDialogRequest? Request { get; private set; }
         public bool FailStage { get; init; }
         public bool CancelDialog { get; init; }
+        public bool FailStatus { get; init; }
+        public GitStatusSnapshot? NextStatus { get; set; }
+        public Task<GitStatusSnapshot>? StatusReadTask { get; init; }
 
-        public Fixture(bool hasStagedChanges = false)
+        public Fixture(bool hasStagedChanges = false, bool checkForChangesInBackground = true)
         {
             GitOperationQueue queue = new();
             queue.WorkingTreeMayHaveChanged += (_, _) => WorkingTreeUpdates.Add(Calls[^1]);
@@ -145,8 +236,7 @@ public sealed class ChangesCommitTests
                 "get_History" => history,
                 "get_Stashes" => stashes,
                 "ExecuteAsync" => queue.EnqueueAsync((Func<Task>)args![0]!, (bool)args[1]!),
-                "GetStatusAsync" => Task.FromResult(new GitStatusSnapshot(
-                    Model!.StagedChanges.ToArray(), Model.UnstagedChanges.ToArray(), [])),
+                "GetStatusAsync" => ReadStatusAsync(),
                 "GetOperationStateAsync" => Task.FromResult(GitOperationState.None),
                 _ => throw new NotSupportedException(method)
             });
@@ -158,11 +248,15 @@ public sealed class ChangesCommitTests
                 return Task.FromResult(CancelDialog ? null : new CommitDialogResult(
                     "message", Request.Mode == CommitDialogMode.Amend));
             });
-            ISettingsService settings = Stub.Create<ISettingsService>((_, _) => new AppSettings());
+            ISettingsService settings = Stub.Create<ISettingsService>((_, _) => new AppSettings
+            {
+                CheckForChangesInBackground = checkForChangesInBackground
+            });
             IAsyncCommandExecutor executor = Stub.Create<IAsyncCommandExecutor>((_, args) => ((Func<Task>)args![0]!)());
             MainWindowViewModel window = new(
                 Stub.Create<IRecentRepositoriesService>((_, _) => Array.Empty<RepositoryInfo>()),
                 localization, git, null!, new TestProductInfoService(), messenger, settings);
+            Window = window;
             window.SetCurrentRepository(new("C:\\repository", "repository", "main"), []);
             ConflictEditorViewModel conflictEditor = new(null!, git, localization, messenger, executor);
             Model = new(window, git, localization, null!, dialog, settings, null!, conflictEditor, messenger, executor);
@@ -176,6 +270,17 @@ public sealed class ChangesCommitTests
             Model.UnstagedChanges.Add(new("second.txt", "Untracked", state: GitChangeState.Unstaged));
             typeof(ChangesViewModel).GetMethod("ReplaceAllChanges", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(Model, null);
+        }
+
+        private Task<GitStatusSnapshot> ReadStatusAsync()
+        {
+            if (StatusReadTask is not null) { return StatusReadTask; }
+            if (FailStatus) { return Task.FromException<GitStatusSnapshot>(new DirectoryNotFoundException()); }
+
+            GitStatusSnapshot snapshot = NextStatus
+                ?? new GitStatusSnapshot(Model.StagedChanges.ToArray(), Model.UnstagedChanges.ToArray(), []);
+            NextStatus = null;
+            return Task.FromResult(snapshot);
         }
     }
 }
