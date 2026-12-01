@@ -8,4 +8,6 @@
   <String Id="SshDescription" Value="Adds Connection via SSH to the main menu and connection settings. Git must be installed on the remote machine." />
   <String Id="DesktopTitle" Value="Desktop shortcut" />
   <String Id="DesktopDescription" Value="Create a desktop shortcut for the selected installation scope." />
+  <String Id="AiTitle" Value="AI message generation" />
+  <String Id="ChatGptTitle" Value="ChatGPT provider for AI" />
 </WixLocalization>

@@ -21,6 +21,10 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
     private bool _relatedMsiInstalled;
     private bool _machineInstallation;
     private bool _sshInstalled;
+    private bool _aiInstalled;
+    private bool _chatGptInstalled;
+    private bool _aiSelected;
+    private bool _chatGptSelected;
     private bool _desktopInstalled;
     private bool _sshSelected;
     private bool _desktopSelected;
@@ -48,11 +52,15 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
         BundleScope scope,
         string? folder,
         bool ssh,
+        bool ai,
+        bool chatGpt,
         bool desktop,
         bool purgeUserData)
     {
         _plannedAction = action;
         _sshSelected = ssh;
+        _aiSelected = ai || chatGpt;
+        _chatGptSelected = chatGpt;
         _desktopSelected = desktop;
         _cancelRequested = false;
         _lastError = null;
@@ -113,6 +121,8 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
         _relatedMsiInstalled = true;
         _machineInstallation = args.PerMachine;
         _sshInstalled = MsiQueryFeatureState(args.ProductCode, "Ssh") == 3;
+        _aiInstalled = MsiQueryFeatureState(args.ProductCode, "Ai") == 3;
+        _chatGptInstalled = MsiQueryFeatureState(args.ProductCode, "ChatGpt") == 3;
         _desktopInstalled = MsiQueryFeatureState(args.ProductCode, "Desktop") == 3;
     }
 
@@ -129,6 +139,14 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
         if (args.FeatureId == "Ssh")
         {
             _sshInstalled = args.State == FeatureState.Local;
+        }
+        else if (args.FeatureId == "Ai")
+        {
+            _aiInstalled = args.State == FeatureState.Local;
+        }
+        else if (args.FeatureId == "ChatGpt")
+        {
+            _chatGptInstalled = args.State == FeatureState.Local;
         }
         else if (args.FeatureId == "Desktop")
         {
@@ -157,7 +175,7 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
             BundleScope scope = _command?.Scope is BundleScope.PerMachine or BundleScope.PerUser
                 ? _command.Scope
                 : machineScope ? BundleScope.PerMachine : BundleScope.PerUser;
-            StartOperation(requestedAction, scope, null, _sshInstalled, _desktopInstalled, false);
+            StartOperation(requestedAction, scope, null, _sshInstalled, _aiInstalled, _chatGptInstalled, _desktopInstalled, false);
             return;
         }
 
@@ -167,6 +185,8 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
             machineScope,
             folder,
             _sshInstalled,
+            _aiInstalled,
+            _chatGptInstalled,
             _desktopInstalled,
             requestedAction));
     }
@@ -217,6 +237,8 @@ internal sealed class SetupBootstrapperApplication : BootstrapperApplication
         {
             "Core" => FeatureState.Local,
             "Ssh" => _sshSelected ? FeatureState.Local : FeatureState.Absent,
+            "Ai" => _aiSelected ? FeatureState.Local : FeatureState.Absent,
+            "ChatGpt" => _chatGptSelected ? FeatureState.Local : FeatureState.Absent,
             "Desktop" => _desktopSelected ? FeatureState.Local : FeatureState.Absent,
             _ => args.RecommendedState
         };

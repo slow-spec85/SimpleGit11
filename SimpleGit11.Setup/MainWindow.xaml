@@ -59,6 +59,8 @@
                 <StackPanel x:Name="FeaturesPanel" Spacing="16" Visibility="Collapsed">
                     <TextBlock x:Name="FeaturesText" TextWrapping="Wrap" />
                     <CheckBox x:Name="SshFeature" AutomationProperties.AutomationId="SetupSsh" />
+                    <CheckBox x:Name="AiFeature" AutomationProperties.AutomationId="SetupAi" Unchecked="AiFeature_Unchecked" />
+                    <CheckBox x:Name="ChatGptFeature" Margin="24,0,0,0" AutomationProperties.AutomationId="SetupChatGpt" Checked="ChatGptFeature_Checked" />
                     <CheckBox x:Name="DesktopFeature" AutomationProperties.AutomationId="SetupDesktop" />
                 </StackPanel>
 

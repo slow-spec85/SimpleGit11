@@ -177,4 +177,10 @@
   <data name="UpdateWelcomeNote" xml:space="preserve">
     <value>The installation folder and scope will be preserved. Select Next to review the operation before updating.</value>
   </data>
+  <data name="AiFeature" xml:space="preserve">
+    <value>AI message generation</value>
+  </data>
+  <data name="ChatGptFeature" xml:space="preserve">
+    <value>ChatGPT provider for AI</value>
+  </data>
 </root>

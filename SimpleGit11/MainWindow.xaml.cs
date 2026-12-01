@@ -514,6 +514,7 @@ public sealed partial class MainWindow : Window
     {
         ContentDialog dialog = new()
         {
+            Style = (Style)Application.Current.Resources["ApplicationContentDialogStyle"],
             XamlRoot = RootLayout.XamlRoot,
             RequestedTheme = RootLayout.ActualTheme,
             Title = _localizationService.GetString("PushBeforeCloseDialogTitle"),
@@ -538,6 +539,7 @@ public sealed partial class MainWindow : Window
     {
         ContentDialog dialog = new()
         {
+            Style = (Style)Application.Current.Resources["ApplicationContentDialogStyle"],
             XamlRoot = RootLayout.XamlRoot,
             RequestedTheme = RootLayout.ActualTheme,
             Title = _localizationService.GetString("CloseApplicationConfirmation"),

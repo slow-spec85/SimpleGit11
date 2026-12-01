@@ -8,7 +8,7 @@
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanResolve, Mode=OneWay}"
     PrimaryButtonClick="Dialog_PrimaryButtonClick"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
     <StackPanel MinWidth="360" Spacing="12">
         <ComboBox x:Uid="BranchCreateSourceComboBox" HorizontalAlignment="Stretch"
             DisplayMemberPath="DisplayName" ItemsSource="{x:Bind ViewModel.SourceOptions}"

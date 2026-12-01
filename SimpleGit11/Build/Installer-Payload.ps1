@@ -54,7 +54,7 @@ function Get-InstallerId {
 }
 
 function Assert-InstallerPayload {
-    param([string]$CoreDirectory, [string]$SshDirectory, [string]$RepositoryRoot)
+    param([string]$CoreDirectory, [string]$SshDirectory, [string]$RepositoryRoot, [string]$AiDirectory, [string]$ChatGptDirectory)
 
     $CoreDirectory = [IO.Path]::GetFullPath($CoreDirectory)
     $SshDirectory = [IO.Path]::GetFullPath($SshDirectory)
@@ -71,8 +71,22 @@ function Assert-InstallerPayload {
             throw "Required SSH payload file is missing: $file"
         }
     }
+    foreach ($plugin in @(@{ Name = 'Ai'; Path = $AiDirectory }, @{ Name = 'ChatGpt'; Path = $ChatGptDirectory })) {
+        Assert-NoReparsePointsInTree -Path $plugin.Path -Root $RepositoryRoot | Out-Null
+        $assembly = "SimpleGit11.Plugin.$($plugin.Name)"
+        $expectedFiles = @('plugin.json', "$assembly.dll", "$assembly.deps.json")
+        $entries = @(Get-ChildItem -LiteralPath $plugin.Path -Force)
+        if ($entries.Count -ne $expectedFiles.Count -or @($entries | Where-Object { $_.PSIsContainer -or $_.Name -notin $expectedFiles }).Count -ne 0) {
+            throw "Unexpected or missing $($plugin.Name) payload files."
+        }
+        $definition = Get-Content -LiteralPath (Join-Path $plugin.Path 'plugin.json') -Raw | ConvertFrom-Json
+        if ($definition.id -cne "simplegit11.$($plugin.Name.ToLowerInvariant())" -or $definition.apiVersion -ne '1.0' -or
+            $definition.entryAssembly -cne "$assembly.dll" -or $definition.entryType -cne "$assembly.$($plugin.Name)Plugin") {
+            throw "The $($plugin.Name) plugin manifest does not match the installer contract."
+        }
+    }
     foreach ($file in Get-ChildItem -LiteralPath $CoreDirectory -Recurse -File -Force) {
-        if ($file.Name -in @('SimpleGit11.Plugin.Ssh.dll', 'Renci.SshNet.dll', 'BouncyCastle.Cryptography.dll', 'plugin.json') -or
+        if ($file.Name -like 'SimpleGit11.Plugin.*' -or $file.Name -in @( 'Renci.SshNet.dll', 'BouncyCastle.Cryptography.dll', 'plugin.json') -or
             $file.FullName.Substring($CoreDirectory.TrimEnd('\').Length).TrimStart('\') -like 'Plugins\*') {
             throw "SSH or plugin content leaked into the core payload: $($file.FullName)"
         }
@@ -93,9 +107,9 @@ function Assert-InstallerPayload {
 }
 
 function Write-InstallerPayload {
-    param([string]$CoreDirectory, [string]$SshDirectory, [string]$OutputPath, [string]$RepositoryRoot)
+    param([string]$CoreDirectory, [string]$SshDirectory, [string]$OutputPath, [string]$RepositoryRoot, [string]$AiDirectory, [string]$ChatGptDirectory)
 
-    Assert-InstallerPayload -CoreDirectory $CoreDirectory -SshDirectory $SshDirectory -RepositoryRoot $RepositoryRoot
+    Assert-InstallerPayload -CoreDirectory $CoreDirectory -SshDirectory $SshDirectory -RepositoryRoot $RepositoryRoot -AiDirectory $AiDirectory -ChatGptDirectory $ChatGptDirectory
     Assert-NoReparsePointUnderRoot -Path $OutputPath -Root $RepositoryRoot | Out-Null
     $document = New-Object System.Xml.XmlDocument
     [string]$namespace = 'http://wixtoolset.org/schemas/v4/wxs'
@@ -103,7 +117,9 @@ function Write-InstallerPayload {
     [void]$document.AppendChild($wix)
     foreach ($payload in @(
         @{ Source = $CoreDirectory; Root = 'INSTALLFOLDER'; Group = 'CoreFiles' },
-        @{ Source = $SshDirectory; Root = 'SshFolder'; Group = 'SshFiles' }
+        @{ Source = $SshDirectory; Root = 'SshFolder'; Group = 'SshFiles' },
+        @{ Source = $AiDirectory; Root = 'AiFolder'; Group = 'AiFiles' },
+        @{ Source = $ChatGptDirectory; Root = 'ChatGptFolder'; Group = 'ChatGptFiles' }
     )) {
         $fragment = $document.CreateElement('Fragment', $namespace)
         [void]$wix.AppendChild($fragment)

@@ -177,4 +177,10 @@
   <data name="UpdateWelcomeNote" xml:space="preserve">
     <value>Папка установки и область установки будут сохранены. Нажмите «Далее», чтобы проверить действие перед обновлением.</value>
   </data>
+  <data name="AiFeature" xml:space="preserve">
+    <value>Генерация сообщений с ИИ</value>
+  </data>
+  <data name="ChatGptFeature" xml:space="preserve">
+    <value>Провайдер ChatGPT для ИИ</value>
+  </data>
 </root>

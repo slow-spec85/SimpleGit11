@@ -51,12 +51,18 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
     }
 
+    private void AiFeature_Unchecked(object sender, RoutedEventArgs args) => ChatGptFeature.IsChecked = false;
+
+    private void ChatGptFeature_Checked(object sender, RoutedEventArgs args) => AiFeature.IsChecked = true;
+
     internal void ShowDetectedState(
         bool currentPackageInstalled,
         bool existingInstallation,
         bool machineScope,
         string? folder,
         bool sshInstalled,
+        bool aiInstalled,
+        bool chatGptInstalled,
         bool desktopInstalled,
         LaunchAction requestedAction)
     {
@@ -65,6 +71,8 @@ public sealed partial class MainWindow : Window
         UserScope.IsChecked = !machineScope;
         FolderPath.Text = folder ?? GetDefaultFolder(machineScope);
         SshFeature.IsChecked = sshInstalled;
+        AiFeature.IsChecked = aiInstalled || chatGptInstalled;
+        ChatGptFeature.IsChecked = chatGptInstalled;
         DesktopFeature.IsChecked = desktopInstalled;
         PurgeData.IsEnabled = !machineScope;
         _backStack.Clear();
@@ -219,6 +227,8 @@ public sealed partial class MainWindow : Window
             MachineScope.IsChecked == true ? BundleScope.PerMachine : BundleScope.PerUser,
             folder,
             SshFeature.IsChecked == true,
+            AiFeature.IsChecked == true,
+            ChatGptFeature.IsChecked == true,
             DesktopFeature.IsChecked == true,
             _operation == LaunchAction.Uninstall && PurgeData.IsChecked == true);
     }
@@ -298,6 +308,8 @@ public sealed partial class MainWindow : Window
         FolderValidation.Text = Text("InvalidFolder");
         FeaturesText.Text = Text("FeaturesText");
         SshFeature.Content = Text("SshFeature");
+        AiFeature.Content = Text("AiFeature");
+        ChatGptFeature.Content = Text("ChatGptFeature");
         DesktopFeature.Content = Text("DesktopFeature");
         MaintenanceText.Text = Text("MaintenanceText");
         ChangeButton.Content = Text("Change");

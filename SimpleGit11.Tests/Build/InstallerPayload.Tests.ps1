@@ -54,35 +54,60 @@ try {
         entryAssembly = 'SimpleGit11.Plugin.Ssh.dll'
         entryType = 'SimpleGit11.Plugin.Ssh.SshPlugin'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ssh 'plugin.json')
-    Write-InstallerPayload $core $ssh $output $testBase
+    $ai = Join-Path $testBase 'Ai'
+    $chatGpt = Join-Path $testBase 'ChatGpt'
+    foreach ($plugin in @(@{ Name = 'Ai'; Path = $ai }, @{ Name = 'ChatGpt'; Path = $chatGpt })) {
+        New-Item -ItemType Directory -Path $plugin.Path | Out-Null
+        $assembly = "SimpleGit11.Plugin.$($plugin.Name)"
+        foreach ($file in @("$assembly.dll", "$assembly.deps.json")) {
+            Set-Content -LiteralPath (Join-Path $plugin.Path $file) -Value 'fixture'
+        }
+        @{
+            id = "simplegit11.$($plugin.Name.ToLowerInvariant())"
+            apiVersion = '1.0'
+            entryAssembly = "$assembly.dll"
+            entryType = "$assembly.$($plugin.Name)Plugin"
+        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $plugin.Path 'plugin.json')
+    }
+    Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt
     [string]$first = Get-Content -LiteralPath $output -Raw
-    Write-InstallerPayload $core $ssh $output $testBase
+    Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt
     if ($first -ne (Get-Content -LiteralPath $output -Raw)) { throw 'Payload generation is not deterministic.' }
     [xml]$xml = $first
     $ns = New-Object Xml.XmlNamespaceManager($xml.NameTable)
     $ns.AddNamespace('w', 'http://wixtoolset.org/schemas/v4/wxs')
     $sshGroup = $xml.SelectSingleNode('//w:ComponentGroup[@Id="SshFiles"]', $ns)
+    foreach ($groupId in @('AiFiles', 'ChatGptFiles')) {
+        $group = $xml.SelectSingleNode("//w:ComponentGroup[@Id='$groupId']", $ns)
+        if ($group.SelectNodes('.//w:File', $ns).Count -ne 3) { throw "Plugin payload count mismatch: $groupId" }
+    }
     if ($sshGroup.SelectNodes('.//w:File', $ns).Count -ne 6) { throw 'SSH payload count mismatch.' }
+
+    $chatManifest = Join-Path $chatGpt 'plugin.json'
+    $manifestContents = Get-Content -LiteralPath $chatManifest -Raw
+    Set-Content -LiteralPath $chatManifest -Value ($manifestContents.Replace('simplegit11.chatgpt', 'simplegit11.invalid'))
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'ChatGpt plugin manifest'
+    Set-Content -LiteralPath $chatManifest -Value $manifestContents
     foreach ($component in $xml.SelectNodes('//w:Component', $ns)) {
         if ($null -eq $component.SelectSingleNode('w:RegistryValue[@Root="HKMU"][@KeyPath="yes"]', $ns)) { throw 'Missing context-aware component key path.' }
     }
     Copy-Item -LiteralPath (Join-Path $ssh 'Renci.SshNet.dll') -Destination $core
-    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase } 'leaked'
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'leaked'
     Remove-Item -LiteralPath (Join-Path $core 'Renci.SshNet.dll')
     New-Item -ItemType Directory -Path (Join-Path $core 'Plugins\Other') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $core 'Plugins\Other\unexpected.dll') -Value 'fixture'
-    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase } 'leaked'
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'leaked'
     Remove-DirectoryUnderRoot -Path (Join-Path $core 'Plugins') -Root $testBase
     Set-Content -LiteralPath (Join-Path $ssh 'SimpleGit11.Extensibility.dll') -Value 'fixture'
-    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase } 'Unexpected SSH'
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'Unexpected SSH'
     Remove-Item -LiteralPath (Join-Path $ssh 'SimpleGit11.Extensibility.dll')
     New-Item -ItemType Junction -Path $link -Target $ssh | Out-Null
-    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase } 'reparse point'
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'reparse point'
     Assert-Rejected { Remove-DirectoryUnderRoot $core $testBase } 'reparse point'
     if (-not (Test-Path -LiteralPath (Join-Path $ssh 'plugin.json'))) { throw 'Junction target was deleted.' }
     [IO.Directory]::Delete($link)
     Remove-Item -LiteralPath (Join-Path $ssh 'Renci.SshNet.dll')
-    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase } 'missing'
+    Assert-Rejected { Write-InstallerPayload $core $ssh $output $testBase $ai $chatGpt } 'missing'
 
     [xml]$package = Get-Content -LiteralPath (Join-Path $repositoryRoot 'SimpleGit11.Setup\Msi\Package.wxs') -Raw
     if ($package.OuterXml -match '<UIRef|<InstallUISequence' -or

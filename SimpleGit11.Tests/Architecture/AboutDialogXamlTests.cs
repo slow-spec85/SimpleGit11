@@ -18,15 +18,16 @@ public sealed class AboutDialogXamlTests
     }
 
     [TestMethod]
-    public void DialogFooter_ShowsNeutralCloseBeforeAccentUpdate()
+    public void DialogFooter_ShowsUpdateBeforeNeutralClose()
     {
         XDocument document = LoadApplicationXml("Dialogs", "AboutDialog.xaml");
         XElement dialog = document.Root!;
-        Assert.AreEqual("None", (string?)dialog.Attribute("DefaultButton"));
+        Assert.AreEqual("Close", (string?)dialog.Attribute("DefaultButton"));
         Assert.IsNull(dialog.Attribute("PrimaryButtonStyle"));
-        Assert.AreEqual("{ThemeResource AccentButtonStyle}", (string?)dialog.Attribute("SecondaryButtonStyle"));
+        Assert.IsNull(dialog.Attribute("SecondaryButtonText"));
+        Assert.AreEqual("{StaticResource ApplicationContentDialogStyle}", (string?)dialog.Attribute("Style"));
         Assert.AreEqual("{x:Bind ViewModel.InstallUpdateButtonText, Mode=OneWay}",
-            (string?)dialog.Attribute("SecondaryButtonText"));
+            (string?)dialog.Attribute("PrimaryButtonText"));
         XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
         Assert.IsFalse(document.Descendants().Any(element =>
             (string?)element.Attribute(xaml + "Name") == "InstallUpdateButton"));
@@ -50,7 +51,7 @@ public sealed class AboutDialogXamlTests
 
         foreach (string key in new[]
         {
-            "AboutDialog.PrimaryButtonText",
+            "AboutDialog.CloseButtonText",
             "AboutInstallUpdateButtonText",
             "AboutUpdateInProgress",
             "AboutUpdateFailed",
@@ -73,6 +74,63 @@ public sealed class AboutDialogXamlTests
             "IncludePrereleaseVersionsToggleSwitch.",
             StringComparison.Ordinal)));
         Assert.DoesNotContain("UpdateProgressRing.AutomationProperties.Name", keys);
+    }
+
+    [TestMethod]
+    public void DialogStyle_AccentsOnlyPrimaryAction()
+    {
+        XDocument document = LoadApplicationXml("Styles", "DialogStyles.xaml");
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XElement style = document.Descendants().Single(element =>
+            (string?)element.Attribute(xaml + "Key") == "ApplicationContentDialogStyle");
+        Dictionary<string, string> setters = style.Elements().Where(element =>
+            (string?)element.Attribute("Property") != "Template").ToDictionary(
+            element => element.Attribute("Property")!.Value,
+            element => element.Attribute("Value")!.Value);
+
+        Assert.AreEqual("{StaticResource AccentButtonStyle}", setters["PrimaryButtonStyle"]);
+        Assert.AreEqual("{StaticResource DefaultButtonStyle}", setters["SecondaryButtonStyle"]);
+        Assert.AreEqual("{StaticResource DefaultButtonStyle}", setters["CloseButtonStyle"]);
+    }
+
+    [TestMethod]
+    [DataRow("PrimaryAsDefaultButton", "PrimaryButton.Style", "{StaticResource AccentButtonStyle}")]
+    [DataRow("SecondaryAsDefaultButton", "SecondaryButton.Style", "{StaticResource DefaultButtonStyle}")]
+    [DataRow("CloseAsDefaultButton", "CloseButton.Style", "{StaticResource DefaultButtonStyle}")]
+    public void DefaultButtonState_AccentsOnlyPrimaryAction(string stateName, string target, string expectedStyle)
+    {
+        XDocument document = LoadApplicationXml("Styles", "DialogStyles.xaml");
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XElement state = document.Descendants().Single(element =>
+            (string?)element.Attribute(xaml + "Name") == stateName);
+        XElement setter = state.Descendants().Single(element =>
+            (string?)element.Attribute("Target") == target);
+
+        Assert.AreEqual(expectedStyle, (string?)setter.Attribute("Value"));
+    }
+
+    [TestMethod]
+    public void AllXamlDialogs_UseSharedButtonStyle()
+    {
+        // Locate the source directory independently of the test output layout.
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "SimpleGit11", "Dialogs")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.IsNotNull(root);
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(root.FullName, "SimpleGit11", "Dialogs"), "*.xaml"))
+        {
+            XElement dialog = XDocument.Load(path).Root!;
+            if (dialog.Name.LocalName != "ContentDialog")
+            {
+                continue;
+            }
+
+            Assert.AreEqual("{StaticResource ApplicationContentDialogStyle}",
+                (string?)dialog.Attribute("Style"), path);
+        }
     }
 
     private static XDocument LoadApplicationXml(params string[] relativeSegments)

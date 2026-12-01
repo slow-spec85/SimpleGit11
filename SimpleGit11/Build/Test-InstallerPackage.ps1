@@ -62,7 +62,7 @@ try {
     }
     finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($session) }
     $features = @(Read-MsiRows 'SELECT `Feature`, `Level` FROM `Feature`' 2)
-    foreach ($expected in @(@('Core', '1'), @('Ssh', '2'), @('Desktop', '2'))) {
+    foreach ($expected in @(@('Core', '1'), @('Ssh', '2'), @('Ai', '2'), @('ChatGpt', '2'), @('Desktop', '2'))) {
         if (@($features | Where-Object { $_[0] -eq $expected[0] -and $_[1] -eq $expected[1] }).Count -ne 1) {
             throw "Invalid MSI feature: $($expected[0])"
         }
@@ -72,9 +72,18 @@ try {
     if (@($files | Where-Object { $_[2] -eq $applicationLicenseId -and $_[1] -eq 'Core' }).Count -ne 1) {
         throw 'Removing the license page must not remove the application license file.'
     }
-    foreach ($privateFile in @('SimpleGit11.Plugin.Ssh.dll', 'Renci.SshNet.dll', 'BouncyCastle.Cryptography.dll', 'plugin.json')) {
+    foreach ($privateFile in @('SimpleGit11.Plugin.Ssh.dll', 'Renci.SshNet.dll', 'BouncyCastle.Cryptography.dll')) {
         $owners = @($files | Where-Object { ($_[0] -split '\|')[-1] -eq $privateFile })
         if ($owners.Count -ne 1 -or $owners[0][1] -ne 'Ssh') { throw "SSH file has invalid MSI ownership: $privateFile" }
+    }
+    $parent = @(Read-MsiRows 'SELECT `Feature_Parent` FROM `Feature` WHERE `Feature` = ''ChatGpt''' 1)
+    if ($parent.Count -ne 1 -or $parent[0][0] -ne 'Ai') { throw 'ChatGPT must be a child of AI.' }
+    foreach ($plugin in @('Ssh', 'Ai', 'ChatGpt')) {
+        foreach ($name in @('plugin.json', "SimpleGit11.Plugin.$plugin.dll", "SimpleGit11.Plugin.$plugin.deps.json")) {
+            $id = Get-InstallerId 'F' ($plugin + "Files/$name")
+            $owners = @($files | Where-Object { $_[2] -eq $id })
+            if ($owners.Count -ne 1 -or $owners[0][1] -ne $plugin) { throw "Invalid MSI ownership for $plugin/$name." }
+        }
     }
     $cleanup = @(Read-MsiRows 'SELECT `Property`, `InstallMode`, `Condition` FROM `Wix4RemoveFolderEx`' 3)
     if ($cleanup.Count -ne 1 -or $cleanup[0][0] -ne 'SimpleGit11UserDataPath' -or $cleanup[0][1] -ne '2' -or

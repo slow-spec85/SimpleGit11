@@ -35,6 +35,8 @@
       <Directory Id="INSTALLFOLDER" Name="SimpleGit11">
         <Directory Id="PluginsFolder" Name="Plugins">
           <Directory Id="SshFolder" Name="Ssh" />
+          <Directory Id="AiFolder" Name="Ai" />
+          <Directory Id="ChatGptFolder" Name="ChatGpt" />
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -67,6 +69,12 @@
     </Feature>
     <Feature Id="Ssh" Title="!(loc.SshTitle)" Description="!(loc.SshDescription)" Level="2" AllowAdvertise="no">
       <ComponentGroupRef Id="SshFiles" />
+    </Feature>
+    <Feature Id="Ai" Title="!(loc.AiTitle)" Level="2" AllowAdvertise="no">
+      <ComponentGroupRef Id="AiFiles" />
+      <Feature Id="ChatGpt" Title="!(loc.ChatGptTitle)" Level="2" AllowAdvertise="no">
+        <ComponentGroupRef Id="ChatGptFiles" />
+      </Feature>
     </Feature>
     <Feature Id="Desktop" Title="!(loc.DesktopTitle)" Description="!(loc.DesktopDescription)" Level="2" AllowAdvertise="no">
       <ComponentRef Id="DesktopShortcut" />

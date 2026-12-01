@@ -8,7 +8,7 @@
     PrimaryButtonText="{x:Bind ViewModel.PrimaryButtonText, Mode=OneTime}"
     CloseButtonText="{x:Bind ViewModel.CloseButtonText, Mode=OneTime}"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanSubmit, Mode=OneWay}"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <StackPanel Spacing="8">
         <TextBox

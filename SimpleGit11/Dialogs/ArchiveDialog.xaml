@@ -9,7 +9,7 @@
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanArchive, Mode=OneWay}"
     PrimaryButtonClick="ArchiveDialog_PrimaryButtonClick"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <StackPanel MinWidth="480" Spacing="12">
         <TextBlock

@@ -9,7 +9,7 @@
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreate, Mode=OneWay}"
     PrimaryButtonClick="BranchCreateDialog_PrimaryButtonClick"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <ScrollViewer
         MaxHeight="560"

@@ -52,7 +52,7 @@ public sealed class DialogService : IDialogService, IPluginDialogHost
             using AboutDialogViewModel viewModel = _serviceProvider.GetRequiredService<AboutDialogViewModel>();
             AboutDialog dialog = new(viewModel);
             ContentDialogResult result = await ShowAsync(dialog);
-            if (result == ContentDialogResult.Secondary && await viewModel.InstallUpdateAsync())
+            if (result == ContentDialogResult.Primary && await viewModel.InstallUpdateAsync())
             {
                 Application.Current.Exit();
             }
@@ -703,6 +703,8 @@ public sealed class DialogService : IDialogService, IPluginDialogHost
 
     private void ApplyTheme(ContentDialog dialog)
     {
+        dialog.Style = (Style)Application.Current.Resources["ApplicationContentDialogStyle"];
+
         if (_window?.Content is FrameworkElement rootElement)
         {
             dialog.RequestedTheme = rootElement.ActualTheme;

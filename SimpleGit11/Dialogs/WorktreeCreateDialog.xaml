@@ -9,7 +9,7 @@
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreate, Mode=OneWay}"
     PrimaryButtonClick="WorktreeCreateDialog_PrimaryButtonClick"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <StackPanel MinWidth="460" Spacing="12">
         <RadioButtons

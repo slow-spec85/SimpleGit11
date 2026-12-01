@@ -28,7 +28,8 @@
             IsChecked="{Binding CloneSubmodulesRecursively, Mode=TwoWay}" />
         <Button
             x:Uid="CloneRepositoryFlyoutButton"
-            HorizontalAlignment="Right"
+            HorizontalAlignment="Left"
+            Style="{StaticResource AccentButtonStyle}"
             Command="{Binding CloneRepositoryCommand}" />
     </StackPanel>
 </Flyout>

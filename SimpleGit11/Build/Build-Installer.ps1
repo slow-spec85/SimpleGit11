@@ -47,8 +47,23 @@ foreach ($file in @('plugin.json', 'SimpleGit11.Plugin.Ssh.dll', 'SimpleGit11.Pl
     -ProjectAssetsPath (Join-Path $repositoryRoot 'SimpleGit11.Plugin.Ssh\obj\project.assets.json') `
     -SourceComponentsPath (Join-Path $PSScriptRoot 'SourceComponents.json') `
     -PublishedDirectory $sshDirectory -Plugin
+foreach ($plugin in @('Ai', 'ChatGpt')) {
+    $assembly = "SimpleGit11.Plugin.$plugin"
+    $project = Join-Path $repositoryRoot "$assembly\$assembly.csproj"
+    & dotnet build $project -c Release -p:Platform=x64 "-p:MinVerVersionOverride=$ReleaseVersion" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "$plugin build failed: $LASTEXITCODE" }
+    $source = Join-Path $repositoryRoot "$assembly\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\Plugin"
+    Assert-NoReparsePointsInTree -Path $source -Root $repositoryRoot | Out-Null
+    $manifest = Get-Content -LiteralPath (Join-Path $source 'plugin.json') -Raw | ConvertFrom-Json
+    if ($manifest.version -ne $ReleaseVersion) { throw "$plugin plugin version does not match $ReleaseVersion." }
+    $destination = Join-Path $staging $plugin
+    New-Item -ItemType Directory -Path $destination | Out-Null
+    foreach ($file in @('plugin.json', "$assembly.dll", "$assembly.deps.json")) {
+        Copy-Item -LiteralPath (Join-Path $source $file) -Destination $destination
+    }
+}
 [string]$payload = Join-Path $staging 'Payload.wxs'
-Write-InstallerPayload -CoreDirectory $CoreDirectory -SshDirectory $sshDirectory -OutputPath $payload -RepositoryRoot $repositoryRoot
+Write-InstallerPayload -CoreDirectory $CoreDirectory -SshDirectory $sshDirectory -AiDirectory (Join-Path $staging Ai) -ChatGptDirectory (Join-Path $staging ChatGpt) -OutputPath $payload -RepositoryRoot $repositoryRoot
 
 [string]$installerProject = Join-Path $repositoryRoot 'SimpleGit11.Setup\Msi\SimpleGit11.Setup.Msi.wixproj'
 Write-Host "Building MSI $version..."

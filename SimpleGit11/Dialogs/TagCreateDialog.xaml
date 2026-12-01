@@ -7,7 +7,7 @@
     x:Uid="TagCreateDialog"
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanCreate, Mode=OneWay}"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <StackPanel
         MinWidth="460"

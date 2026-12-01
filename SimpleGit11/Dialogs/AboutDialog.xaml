@@ -5,10 +5,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     x:Uid="AboutDialog"
     DataContext="{x:Bind ViewModel, Mode=OneWay}"
-    DefaultButton="None"
-    SecondaryButtonStyle="{ThemeResource AccentButtonStyle}"
-    SecondaryButtonText="{x:Bind ViewModel.InstallUpdateButtonText, Mode=OneWay}"
-    Style="{StaticResource DefaultContentDialogStyle}">
+    DefaultButton="Close"
+    PrimaryButtonText="{x:Bind ViewModel.InstallUpdateButtonText, Mode=OneWay}"
+    Style="{StaticResource ApplicationContentDialogStyle}">
 
     <StackPanel MinWidth="440" MaxWidth="520" Spacing="20">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
