@@ -17,6 +17,14 @@ namespace SimpleGit11.Tests.Services;
 public sealed class GitEditorServiceTests
 {
     [TestMethod]
+    public void RemoteEditorScript_UsesPosixLineEndings()
+    {
+        FieldInfo field = typeof(GitEditorService).GetField("RemoteEditorScript", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string script = (string)field.GetValue(null)!;
+        Assert.IsFalse(script.Contains('\r'));
+        StringAssert.StartsWith(script, "set -eu\n");
+    }
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public async Task LocalEditor_WaitsForLockedResponse(bool accepted)

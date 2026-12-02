@@ -260,7 +260,7 @@ public sealed class GitEditorService : IGitEditorService
         }
     }
 
-    private const string RemoteEditorScript = """
+    private static readonly string RemoteEditorScript = """
         set -eu
         prefix="$SIMPLEGIT_EDITOR_SESSION"
         id="$$"
@@ -286,5 +286,5 @@ public sealed class GitEditorService : IGitEditorService
         done
         [ "$(head -n 1 "$response")" = 1 ] || exit 1
         tail -n +2 "$response" > "$2"
-        """;
+        """.ReplaceLineEndings("\n");
 }
